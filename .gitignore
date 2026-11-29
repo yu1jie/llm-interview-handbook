@@ -1,10 +1,51 @@
-# OS / editor junk
+# ---- 密钥 ----
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# ---- 数据库 ----
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# ---- Python（本仓库为纯静态站点，保留规则防止误入脚本缓存）----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# ---- 生成物 ----
+data/chunks.jsonl
+*.log
+dist/
+build/
+
+# ---- Node ----
+node_modules/
+.next/
+out/
+
+# ---- IDE / 系统 ----
+.idea/
+.vscode/
+*.swp
 Thumbs.db
-Desktop.ini
+desktop.ini
 .DS_Store
 
-# temp / local
+# ---- 临时 ----
+*_diag.py
 *.tmp
-*.log
+draft_*/
 ~$*
 _*.py
+_*.txt
