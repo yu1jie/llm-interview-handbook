@@ -4,7 +4,8 @@
 
 **内容**：124 道面试题的自答版 · 37 篇通俗图解 · 4 类面试项目拆解 · 6 篇学习文档（约 11.5 万字）。
 
-在线访问（开启 Pages 后）：`https://<your-name>.github.io/llm-interview-handbook/`
+仓库：`https://github.com/yu1jie/llm-interview-handbook`
+在线访问（开启 Pages 后）：`https://yu1jie.github.io/llm-interview-handbook/`
 
 ---
 
