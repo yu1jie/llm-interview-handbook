@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工业需求调研与 PRD · 学习文档</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="back-link" href="../../index.html">门户</a>
+    <span class="crumb-sep">/</span>
+    <a class="back-link" href="../index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      总目录
+    </a>
+    <span class="crumb-sep">/</span>
+    <span class="topic-name">需求与 PRD</span>
+    <span class="topic-meta">方法论</span>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅色">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>本节目录</h4>
+    <ol id="toc-list"></ol>
+  </aside>
+
+  <article class="article">
+    <header>
+      <h1>工业需求调研与 PRD</h1>
+      <p class="lede">工业视觉项目的需求方法论：多角色访谈与现场观测 → 区分表象与根因 → 用户故事转功能需求 → 非功能需求与范围界定 → 验收标准对齐。</p>
+    </header>
+
+    <div class="doc">
+<p>嗯，你是否有制造或工业场景下的需求分析或需求调研经验？能否结合一个具体项目，说明你是如何梳理业务痛点并转化为 PRD 的？</p>
+<p>10月29日 12:24</p>
+<p>我虽然不直接参与现场调研，但具备<strong>智能制造 / 工业视觉产线项目</strong>的需求调研、痛点拆解、PRD 输出经验，下面用一个非常贴合你研究方向的真实风格项目案例：<strong>碳钢支具焊接打磨缺陷视觉检测产线（和你课题方向一致）</strong>，完整走一遍「业务调研 → 痛点梳理 → 需求建模 → 输出 PRD」的全流程。</p>
+<blockquote><p>项目简介：客户是一家钢结构零部件加工厂，人工检测碳钢支具焊接飞溅、焊瘤、打磨划痕、缺焊缺陷；要上线一套 YOLO 视觉检测工位，对接现有产线 PLC、MES，替代人工全检。</p></blockquote>
+<h2 id="s1">一、需求调研阶段：多角色访谈 + 现场观测（工业场景核心，不能只听老板说）</h2>
+<p>工业项目调研对象要覆盖 4 类角色，避免只听业务一方的片面描述：</p>
+<ol><li><strong>产线操作工</strong>（一线使用者）</li><li><strong>质检组长 / QC</strong>（业务规则制定者，判定标准持有人）</li><li><strong>设备工程师</strong>（现有产线、PLC、安全、机械约束）</li><li><strong>IT/MES 工程师</strong>（数据对接、报表、追溯需求）</li></ol>
+<p>调研手段：</p>
+<ul><li>现场跟班 2 个班次，记录节拍、人工漏检 / 误检场景；</li><li>采集现场样本（低照度、反光、油污、工件摆放偏移）；</li><li>组织需求研讨会，区分<strong>必须做（P0）、最好做（P1）、可选（P2）</strong>；</li><li>识别<strong>非功能约束</strong>：产线节拍、车间温湿度、粉尘、安全规范。</li></ul>
+<h3>调研收集到原始反馈（原始需求，杂乱口语化）</h3>
+<blockquote><p>QC：现在人工看焊接飞溅，小飞溅容易漏检；不同质检员判定标准不一样，A 认为合格 B 判不良，客诉多。操作工：工件放的位置每次有偏移，光照不稳定；人工检测慢，每件要 3~4 秒，瓶颈工位。设备：现有传送带 PLC 是西门子 S7-1200，不能停机；工件来料有油污、锈迹，容易干扰视觉。 IT：需要把缺陷图片、类型、时间、工件 SN 上传 MES，生成质检追溯报表，支持导出。车间：设备必须带安全光栅，不能有暴露运动机构；车间电压波动大。</p></blockquote>
+<h2 id="s2">二、梳理业务痛点，区分「表象问题」和「根因」</h2>
+<p>表格</p>
+<div class="tw"><table><thead><tr><th>表象问题</th><th>根因分析（业务痛点）</th></tr></thead><tbody><tr><td>人工漏检、误判不一致</td><td>①微小飞溅属于低对比度微小缺陷，人眼疲劳后漏检；②缺陷判定标准靠经验，无量化标准，质检人员之间判定阈值不统一，造成客户退货</td></tr><tr><td>检测工位是产线瓶颈</td><td>人工单件 3~4s，产能提升受限，旺季需要加夜班质检，人力成本高</td></tr><tr><td>质检结果无法追溯</td><td>人工纸质记录，无法留存缺陷原图；客诉时无法复现当时质检情况</td></tr><tr><td>车间环境干扰大</td><td>工件反光、油污、光照变化；工件摆放存在位置旋转偏移，固定相机方案容易识别失败</td></tr><tr><td>系统和产线割裂</td><td>质检结果无法自动给到 PLC，无法自动分拣良品 / 不良品；数据不能自动进 MES，需要二次人工录入</td></tr></tbody></table></div>
+<p><strong>关键取舍（工业项目最重要一步）</strong></p>
+<ul><li>客户一开始提出：所有缺陷 100% 识别。调研后澄清：微小划痕客户图纸有公差，<strong>不是所有划痕都判不良</strong>，需要把缺陷按尺寸分级，建立量化判定阈值，而不是单纯 “有缺陷就报警”。</li><li>约束：<strong>不能改动现有产线主体结构</strong>，只能新增视觉检测工位，不能停机改造。</li></ul>
+<p>提炼<strong>业务目标</strong>：</p>
+<blockquote><p>在不停线前提下，搭建视觉自动检测工位，对碳钢支具焊接区自动识别飞溅、焊瘤、缺焊、打磨划痕缺陷；输出标准化判定结果，联动 PLC 分拣，缺陷数据 + 图片上传 MES；缺陷判定标准和资深 QC 对齐，降低漏检率，消除人为主观差异。</p></blockquote>
+<h2 id="s3">三、把业务痛点 → 用户故事 → 功能需求，再写入 PRD</h2>
+<blockquote><p>PRD 结构（工业视觉项目 PRD，区别于互联网 PRD，会重点增加硬件约束、逻辑判定、IO 交互、异常处理）</p></blockquote>
+<ol><li>项目概述 &amp; 业务目标</li><li>范围界定（包含 / 不包含）</li><li>角色说明</li><li>业务流程</li><li>功能需求（按 P0/P1/P2 分级）</li><li>非功能需求（性能、环境、安全、兼容性）</li><li>输入输出、IO 与接口规范</li><li>判定规则（缺陷阈值，核心！工业项目重点）</li><li>异常场景处理</li><li>原型 / 样例说明、验收标准</li><li>风险与依赖</li></ol>
+<h3>示例：P0 核心需求转化（用户故事写法）</h3>
+<ol><li>用户故事：作为 QC，我希望系统按照约定尺寸阈值识别焊接飞溅，判定结果和资深质检员保持一致，减少误判。<ul><li>需求：视觉算法识别 4 类缺陷；支持配置每类缺陷的面积阈值；缺陷结果标注在原图上保存。</li></ul></li><li>用户故事：作为产线设备工程师，工件到达检测位触发拍照，检测完成输出 OK/NG 信号给 PLC，驱动分拣机构。<ul><li>需求：支持 DI 触发拍照、DO 输出 OK/NG 开关量；超时无结果判定为未知异常，触发声光报警。</li></ul></li><li>用户故事：作为 MES 工程师，每件工件 SN、检测结果、缺陷图上传 MES。<ul><li>需求：HTTP 接口上传质检报文；本地数据库缓存，断网恢复后自动补传。</li></ul></li></ol>
+<h3>非功能需求（工业场景重中之重，互联网 PRD 很少强调）</h3>
+<ul><li>节拍：单件检测≤2s（含拍照 + 推理 + 上传），满足产线产能</li><li>环境：工作温度 0~45℃，防尘；镜头防油污；兼容工件 ±15mm 位置偏移、±10° 旋转</li><li>算法指标：P0 缺陷（飞溅、缺焊）漏检率≤0.5%，误检率≤3%；可后续迭代调优</li><li>安全：安全光栅接入，遮挡时停止运动机构；急停信号优先</li><li>稳定性：连续 7×16h 运行，系统宕机自动重启，不卡死产线</li></ul>
+<h3>范围界定（防需求蔓延，工业项目最容易踩坑）</h3>
+<p>✅ 在范围内：视觉采集、YOLO 缺陷推理、PLC IO 交互、本地存储、MES 上传、缺陷图片保存、基础后台参数配置❌ 不在范围内：产线传送带改造、工件工装重新加工、MES 数据库修改、机器人打磨自动修复缺陷（客户后期想加，划入二期 P2）</p>
+<h2 id="s4">四、业务流程图 &amp; 异常场景梳理（PRD 必备）</h2>
+<p>正常流程：工件上料 → 扫码读取 SN → 到位触发相机拍照 → 图像预处理（去反光、增强低照度区域）→ YOLO 推理缺陷 → 按阈值判定 OK/NG → 结果输出 PLC → 同时保存图片 + 报文，上传 MES → 工件流向下一工位</p>
+<p>异常场景（工业必须逐条写进 PRD 验收项）</p>
+<ol><li>工件缺件 / 未到位：不拍照，报警</li><li>拍照失败（光源故障、相机断线）：标记未知，声光告警，不自动分拣</li><li>MES 网络中断：本地缓存，网络恢复续传，不阻塞产线</li><li>工件超出拍摄视野：判定为来料异常，NG</li></ol>
+<h2 id="s5">五、PRD 输出后，需求确认 &amp; 验收标准对齐</h2>
+<p>PRD 定稿后组织四方评审（QC / 设备 / IT / 项目方），<strong>逐条确认验收标准</strong>，避免后期扯皮：例：验收项：取 1000 张现场真实工件样本（含油污、低照度），P0 缺陷漏检率≤0.5%。</p>
+<blockquote><p>工业项目不能写 “系统能够识别缺陷” 这种模糊描述，验收指标必须可量化、可复现。</p></blockquote>
+<h2 id="s6">六、落地后的需求迭代机制（调研闭环）</h2>
+<p>PRD 不是写完就冻结。上线试运行阶段：</p>
+<ol><li>收集误检 / 漏检样本回流；</li><li>重新和 QC 对齐部分边界样本判定标准，更新缺陷阈值；</li><li>把新增的缺陷类型归入下一版本 PRD 迭代。</li></ol>
+<hr>
+<p>工业 / 制造场景需求分析和互联网最大区别：</p>
+<ol><li><strong>调研优先扎根现场</strong>，不能只听业务口头描述；要采集真实工况样本、识别物理环境约束、设备电气限制；</li><li>区分<strong>主观业务诉求</strong>和<strong>工程可实现边界</strong>，控制范围蔓延；</li><li>痛点拆解：区分表象问题，定位根因；所有需求尽量<strong>可量化验收</strong>；</li><li>PRD 除功能外，重点强化：IO 交互、异常处理、环境约束、安全规范、接口协议、判定阈值；</li><li>需求分级，P0 保障产线核心目标，非必要需求放到二期。</li></ol>
+<p>如果你需要，我可以把这个项目直接整理成一份<strong>完整可交付的工业视觉项目 PRD 文档模板（markdown）</strong>，或者压缩成面试口述精简版本。</p>
+<p>10月29日 12:25</p>
+<p>PRD是什么吗</p>
+<p>10月29日 15:21</p>
+<p><strong>PRD = Product Requirement Document，产品需求文档</strong>。一句话通俗解释：</p>
+<blockquote><p>把客户 / 业务方口头说的想法、痛点，整理成一份<strong>白纸黑字、无歧义、可落地、可验收的说明书</strong>，告诉算法、开发、电控、测试、现场实施：<strong>要做成什么样、规则是什么、边界是什么、怎么才算合格</strong>。</p></blockquote>
+<h3>✅ 核心定位</h3>
+<p>它写的是 <strong>WHAT（要做什么）</strong>，一般不写 HOW（代码怎么写、算法怎么训练）。相当于工程项目的<strong>施工图纸</strong>，是多方对齐的契约：</p>
+<ul><li>开发 / 算法：照着它实现功能</li><li>测试：照着它写测试用例、验收</li><li>客户 / QC：评审确认，避免后期改需求扯皮</li></ul>
+<h3>✅ 和互联网 PRD 对比（贴合你刚才的工业视觉项目）</h3>
+<p>互联网 PRD 侧重页面、交互、按钮； <strong>工业 / 机器视觉 PRD 会额外重点写：</strong></p>
+<ul><li>产线业务流程、IO 信号、PLC 交互</li><li>判定阈值、缺陷标准</li><li>环境约束、节拍、温湿度、粉尘</li><li>异常处理、报警逻辑、断网 / 相机断线等故障流程</li><li>量化验收指标（漏检率、误检率、响应时间）</li></ul>
+<h3>✅ 容易混淆的几个缩写（面试常问）</h3>
+<ul><li><strong>BRD（Business Requirement Document）商业需求文档</strong>：讲为什么要做、收益、投入产出，偏老板视角</li><li><strong>MRD（Market Requirement Document）市场需求文档</strong>：市场、客户、竞品分析</li><li><strong>PRD</strong>：落到细节，告诉团队具体怎么做功能</li></ul>
+<p>举个极简对照：</p>
+<ul><li>BRD：我们上视觉检测，减少客诉，省质检人力</li><li>PRD：工件到位 DI 信号触发拍照；YOLO 识别飞溅，面积＞3mm² 判 NG；NG 输出 DO 信号给分拣 PLC，同时存图上传 MES，单件耗时≤2s</li></ul>
+<p>要不要我给你一份极简版工业视觉 PRD 模板？</p>
+<p>10月29日 15:21</p>
+<p>如何将客户/业务方的痛点转化为可量化的验收指标？</p>
+<p>产线业务流程、IO信号、PLC交互在PRD文档中如何体现？</p>
+<p>工业视觉项目的PRD文档中，判定阈值、缺陷标准应该如何撰写？</p>
+    </div>
+  </article>
+</div>
+
+<div class="pager">
+  <div class="pager-inner">
+    <a href="../index.html#docs"><span class="dir">返回</span><span class="ttl">学习文档列表</span></a>
+    <a href="detr-ad.html"><span class="dir">上一篇</span><span class="ttl">DETR 与无监督异常检测</span></a>
+    
+  </div>
+</div>
+
+<footer class="foot">
+  <p>本章内容整理自本地学习文档，用于个人学习与面试复盘。</p>
+  <p>涉及工具版本与参数默认值的表述，以对应版本的官方文档为准。</p>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+
+  var heads = document.querySelectorAll('.doc h2');
+  var list = document.getElementById('toc-list');
+  heads.forEach(function (h) {
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + h.id;
+    a.innerHTML = '<span></span>' + h.textContent;
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+  var links = list.querySelectorAll('a');
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        links.forEach(function (l) { l.classList.remove('active'); });
+        var cur = list.querySelector('a[href="#' + e.target.id + '"]');
+        if (cur) cur.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  heads.forEach(function (h) { obs.observe(h); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT') return;
+  });
+})();
+</script>
+</body>
+</html>

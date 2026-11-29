@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YOLO 导出六参数 · 学习文档</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="back-link" href="../../index.html">门户</a>
+    <span class="crumb-sep">/</span>
+    <a class="back-link" href="../index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      总目录
+    </a>
+    <span class="crumb-sep">/</span>
+    <span class="topic-name">YOLO 导出</span>
+    <span class="topic-meta">部署链路</span>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅色">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>本节目录</h4>
+    <ol id="toc-list"></ol>
+  </aside>
+
+  <article class="article">
+    <header>
+      <h1>YOLO 导出六参数</h1>
+      <p class="lede">format / opset / dynamic / simplify / half / int8 六个参数各自在哪个层面、改变什么、什么时候不该动。</p>
+    </header>
+
+    <div class="doc">
+<hr>
+<h2 id="s1">0. 一条主线</h2>
+<p>六个参数不是平权的，它们卡在导出流水线的不同环节，并形成一条单向依赖：</p>
+<pre><code>                       ┌─ format 决定链路 ─────────────────────────┐
+best.pt (FP32)  ──►    │  链路里有没有 ONNX 中转？                  │
+                       │    有 → opset / simplify 是活参数          │
+                       │    无 → 两者静默失效                       │
+                       └───────────────────────────────────────────┘
+                                    │
+                                    ▼
+                       dynamic：输入契约是常量还是符号
+                                    │
+                                    ▼
+                       half / int8：数值用多少位表示
+                                    │
+                                    ▼
+                       .onnx / .engine / openvino_model/ / .tflite ...</code></pre>
+<p><strong>一句话主线</strong>：</p>
+<blockquote><p><code>format</code> 决定链路 → 链路决定 <code>opset</code>/<code>simplify</code> 是运行期参数、构建期参数还是死参数 → <code>dynamic</code> 决定输入契约 → <code>half</code>/<code>int8</code> 决定数值位宽。</p></blockquote>
+<p>四个分组，回答问题各不相同：</p>
+<div class="tw"><table><thead><tr><th>分组</th><th>参数</th><th>回答的问题</th><th>失效方式</th></tr></thead><tbody><tr><td>目标形态</td><td><code>format</code></td><td>给谁跑</td><td>—</td></tr><tr><td>图兼容性</td><td><code>opset</code>、<code>simplify</code></td><td>对方解析器认不认这张图</td><td>静默忽略</td></tr><tr><td>输入契约</td><td><code>dynamic</code></td><td>尺寸写死还是运行时定</td><td>部分后端不支持</td></tr><tr><td>数值精度</td><td><code>half</code>、<code>int8</code></td><td>用多少位存数和算数</td><td>静默关闭 / 断言失败</td></tr></tbody></table></div>
+<h3>0.1 十条先排掉的误解</h3>
+<p>这十条是本轮讨论中逐一纠正过的，全部属于「理解反了但不会报错」的类型：</p>
+<div class="tw"><table><thead><tr><th>#</th><th>常见说法</th><th>实际</th></tr></thead><tbody><tr><td>1</td><td><code>format</code> 是导出格式</td><td>是<strong>选后端（选编译器）</strong>，后缀只是结果；它还决定后五个参数是否生效</td></tr><tr><td>2</td><td><code>opset</code> 是导出版本 / ONNX 版本</td><td>是<strong>ONNX 算子集规范版本</strong>，约束算子签名与解析器兼容性，与精度、性能无关</td></tr><tr><td>3</td><td><code>opset</code> 只有 <code>format=onnx</code> 才有效</td><td>判据是「链路里有没有 ONNX 中转」，<code>engine</code>/<code>rknn</code>/<code>pb</code> 等同样吃这个参数</td></tr><tr><td>4</td><td>参数没用会报错</td><td><strong>静默忽略</strong>：不校验、不告警、日志无输出。这是排查「参数没生效」最易误判处</td></tr><tr><td>5</td><td><code>dynamic</code> 是运行时参数</td><td>是<strong>导出时的输入契约声明</strong>，导出完就固化在产物里</td></tr><tr><td>6</td><td><code>dynamic</code> 让维度变成「符号」</td><td>变的只是<strong>维度长度</strong>（常量→符号变量），轴序、轴个数、通道语义都不变；符号只是待填位置的名称，你传的永远是数字</td></tr><tr><td>7</td><td>YOLO 会把 1080 的图裁成 640</td><td><strong>不裁剪，是 letterbox（等比缩放 + 补边）</strong>；H/W 指网络输入尺寸，不是原图尺寸</td></tr><tr><td>8</td><td><code>half</code> 是训练时精度减半</td><td>是<strong>导出阶段</strong>的 cast；训练 AMP 是另一套机制（master weight 仍 FP32），<code>.pt</code> 一个字节不变</td></tr><tr><td>9</td><td>降精度是为了减少计算量</td><td><strong>FLOPs 完全不变</strong>。目的是降位宽→降带宽与显存→提高硬件吞吐上限；精度下降是代价</td></tr><tr><td>10</td><td>FP16 就是 C 的 <code>float</code>，INT8 就是 C 的 <code>int</code></td><td>C 的 <code>float</code> 是 <strong>32 位</strong>；FP16 无 C89/C99 内置类型。INT8 的 <code>int8_t</code> <strong>必须配 scale</strong> 才有实数语义，不是普通整数</td></tr></tbody></table></div>
+<h3>0.2 六个参数在哪个层面</h3>
+<p>一句话：<strong>全部在「导出编译层」，是编译选项，不是训练技巧，也不是运行时逻辑。</strong></p>
+<div class="tw"><table><thead><tr><th>层</th><th>做什么</th><th>产物</th><th>改它能改什么</th></tr></thead><tbody><tr><td>① 模型设计</td><td>改 backbone / neck / head（yaml）</td><td>网络定义</td><td><strong>mAP 上限</strong>、理论速度</td></tr><tr><td>② 训练</td><td>数据、增强、损失、超参、AMP</td><td><code>best.pt</code>（FP32 权重）</td><td><strong>mAP</strong>、收敛质量</td></tr><tr><td><strong>③ 导出编译</strong></td><td><strong>六参数 + 算子兼容性 + 图化简</strong></td><td><code>.onnx</code> / <code>.engine</code> / …</td><td><strong>延迟、吞吐、显存、体积</strong>（mAP 只能保，不能提）</td></tr><tr><td>④ 运行推理</td><td>引擎执行 + 前后处理 + 业务逻辑</td><td>检测框</td><td>端到端延迟、实际漏检率</td></tr></tbody></table></div>
+<p>三条推论，把边界钉死：</p>
+<ol><li><strong>六参数不进 <code>.pt</code></strong>。它们不改变权重一个字节，训练过程完全不受影响。同一个 <code>.pt</code> 可以用六种不同参数导出六个产物，精度理论上一致（除 <code>half</code> / <code>int8</code>）。</li><li><strong>它们调的是部署效率，不是模型性能</strong>。想让 mAP 涨，只能回到第 ①② 层。第 ③ 层最好的结果是「不掉点」。</li><li><strong>唯一会碰精度的是 <code>half</code> / <code>int8</code></strong>，而它们的作用是「用更少的位宽保住原有精度」，不是「提升精度」。</li></ol>
+<p>用 C 语言类比（这套类比在六个参数上几乎处处成立）：</p>
+<div class="tw"><table><thead><tr><th>C 概念</th><th>对应</th></tr></thead><tbody><tr><td>源代码</td><td><code>best.pt</code></td></tr><tr><td>编译器</td><td><code>format</code> 选的那个后端（TensorRT / ORT / NCNN）</td></tr><tr><td>目标平台</td><td><code>-march</code> / <code>--target</code> ≈ <code>format</code></td></tr><tr><td>中间表示 IR 的语法版本</td><td><code>opset</code></td></tr><tr><td>优化级别 <code>-O2</code></td><td><code>simplify</code></td></tr><tr><td>函数签名参数化</td><td><code>dynamic</code></td></tr><tr><td>数据类型 / 快速数学</td><td><code>half</code> / <code>int8</code></td></tr><tr><td>链接时找不到符号</td><td>算子不被后端实现（3.6 节）</td></tr></tbody></table></div>
+<p>所以这六个参数的位置很明确：<strong>「一次性的编译期决策，长期影响运行期行为」</strong>。编译那一刻定死，之后每次推理都在承受这个决定。</p>
+<h3>0.2.1 ③ 层内部：五个子阶段，三类东西</h3>
+<p>把 ③ 拆开看，<code>算子兼容性</code> 和 <code>onnxsim</code> 落的位置就清楚了 —— 它们<strong>不在同一性质上</strong>。</p>
+<pre><code>best.pt
+  │
+  ├─① tracing / 符号化 ──────── 把 PyTorch 图翻成算子节点      ◀── 算子兼容性（第一处）
+  ├─② ONNX 图生成 ──────────── opset 决定每个节点怎么写
+  ├─③ 图化简 ───────────────── onnxsim / onnxslim
+  ├─④ 后端转换 ─────────────── TRT / RKNN parser 读图、换自家算子 ◀── 算子兼容性（第二处）
+  └─⑤ 引擎序列化
+  │
+.engine</code></pre>
+<p>三者性质根本不同：</p>
+<div class="tw"><table style="min-width:690px"><thead><tr><th>对象</th><th>类别</th><th>能否调</th><th>出问题的表现</th><th>C 语言类比</th></tr></thead><tbody><tr><td><strong>六参数</strong></td><td>编译<strong>选项</strong></td><td>能，逐个拨</td><td>越界报错，或被静默忽略</td><td><code>gcc</code> 的 flag</td></tr><tr><td><strong>onnxsim</strong></td><td>某阶段的<strong>工具实现</strong></td><td>能开关（<code>simplify</code>），但换不了流程位置</td><td>只打 warning，<strong>静默降级</strong></td><td><code>-O2</code> 背后的那组 pass</td></tr><tr><td><strong>算子兼容性</strong></td><td>跨层的<strong>能力边界</strong></td><td><strong>不能调，只能绕</strong></td><td>编译期直接失败，或运行期数值静默偏差</td><td>目标平台没有这条指令</td></tr></tbody></table></div>
+<p>三条结论：</p>
+<ol><li><strong>算子兼容性不属于任何一层内部，它是 ③ 与 ④ 之间的契约。</strong> 判据不在你的代码里，而在对方后端实现了哪些算子。同一个 <code>.onnx</code>，换一个 TensorRT 版本结果就不同 —— 这正是它跨层的证据。它是「墙」，不是「旋钮」。遇到它只能绕（换结构 / 走私有 domain / 自己写插件），没有参数能调过去。</li><li><strong>onnxsim 是 ③ 的局部环节</strong>，只解决「图太啰嗦」，解决不了「算子不存在」。所以 4.5 节的七个失效场景里，一半是它自己失效（动态 shape、校验不通过），一半是它<strong>救不了</strong>兼容性问题（生成后端不认的融合算子，反而更炸）。两者不可互相替代。</li><li><strong>六参数里的 <code>simplify</code> 是开关，onnxsim 是开关背后的实体。</strong> 4.2 与 4.5 讲的是同一件事的两个视角，不必当成两个概念记。</li></ol>
+<p>按「可排查性」排个序 —— 这是三者最实用的区别：</p>
+<div class="tw"><table><thead><tr><th>对象</th><th>出错形态</th><th>排查难度</th></tr></thead><tbody><tr><td>六参数</td><td>大多直接报错</td><td>低</td></tr><tr><td>onnxsim</td><td>静默跳过，你以为化简过了</td><td>中</td></tr><tr><td>算子不兼容</td><td>编译失败（好查）／数值偏差（最难查）</td><td>高</td></tr></tbody></table></div>
+<p><strong>三者共同决定「能不能部署」，但只有算子兼容性是训练前就该扫的雷。</strong> 参数配错随时能改，图化简随手能补，而算子不支持意味着要动网络结构 —— 越早暴露越好（3.6 节末尾给了「训练前先走一遍 export → trtexec」的做法）。</p>
+<p>落到论文上的归位也不同：</p>
+<ul><li><strong>六参数</strong> → 实验章节「模型部署与加速」小节的参数配置表，一行配置配一列延迟数据。</li><li><strong>onnxsim</strong> → 同一小节，一句话交代「导出时启用图化简」即可，属工程细节，不必展开。</li><li><strong>算子兼容性</strong> → 这一项视创新点而定。SPDConv、C2f_LWGA 只要全部用标准算子拼装，导出自通，无需专门交代；<strong>一旦引入自定义算子（自定义 <code>autograd.Function</code>、CUDA 扩展、私有 domain 算子），它就成为「方法实现」里的必写项</strong> —— 不写，别人复现时会在导出这一步卡死。</li></ul>
+<hr>
+<h2 id="s2">1. 六参数速查表</h2>
+<div class="tw"><table style="min-width:828px"><thead><tr><th>参数</th><th>默认值</th><th>取值</th><th>作用</th><th>生效范围</th><th>主要代价</th></tr></thead><tbody><tr><td><code>format</code></td><td><code>'torchscript'</code></td><td>onnx / engine / openvino / torchscript / tflite / ncnn / coreml / paddle / rknn / pb / edgetpu …</td><td>选择后端与产物形态</td><td>全局总开关</td><td>决定后 5 个参数是否有效</td></tr><tr><td><code>opset</code></td><td><code>None</code>（落到内置推荐值 18）</td><td>9 及以上</td><td>ONNX 算子集版本</td><td>有 ONNX 中转的链路</td><td>太低缺算子，太高老解析器不认</td></tr><tr><td><code>dynamic</code></td><td><code>False</code></td><td>True / False</td><td>N / H / W 是否符号化</td><td>onnx / engine / openvino / torchscript / coreml / mnn</td><td>吞吐下降、导出走 CPU、TRT 需 profile</td></tr><tr><td><code>simplify</code></td><td><code>True</code></td><td>True / False</td><td>onnxslim 等价重构</td><td>有 ONNX 中转的链路</td><td>偶发算子兼容性、失败静默</td></tr><tr><td><code>half</code></td><td><code>False</code></td><td>True / False</td><td>FP16 权重与激活</td><td>仅 GPU 类后端</td><td>精度微降；CPU 导出被强制关闭</td></tr><tr><td><code>int8</code></td><td><code>False</code></td><td>True / False</td><td>INT8 训练后量化（PTQ）</td><td>engine / openvino / tflite / edgetpu / rknn / 新版 onnx</td><td><strong>需校准数据</strong>、精度下降</td></tr></tbody></table></div>
+<blockquote><p>版本提示：新版本用 <code>quantize=16 / 8</code> 取代 <code>half</code> / <code>int8</code>，语义等价（<code>half=True</code>→<code>quantize=16</code>，<code>int8=True</code>→<code>quantize=8</code>）。详见第 12 节。二者不要混写。</p></blockquote>
+<hr>
+<h2 id="s3">2. <code>format</code> —— 一切的前提</h2>
+<h3>2.1 语义</h3>
+<p>选的是<strong>目标运行时</strong>，不是压缩选项。同一个 <code>.pt</code> 交给 TensorRT 编译、交给 ORT 解释、交给 NCNN 转换，得到的图结构、算子集合、性能特性完全不同。</p>
+<p><code>format='torchscript'</code> 是默认值，但几乎从不是正确答案——它只是「不换后端」。</p>
+<h3>2.2 取值与选型</h3>
+<div class="tw"><table><thead><tr><th><code>format</code></th><th>产物</th><th>典型场景</th><th>吃哪些参数</th></tr></thead><tbody><tr><td><code>engine</code></td><td><code>best.engine</code></td><td>NVIDIA GPU 生产部署（最高吞吐）</td><td>imgsz, opset, simplify, dynamic, half, int8, workspace, batch, data, fraction, device</td></tr><tr><td><code>onnx</code></td><td><code>best.onnx</code></td><td>通用交付 / 跨平台 / 二次转换中转</td><td>imgsz, opset, simplify, dynamic, half, int8, batch, data, fraction</td></tr><tr><td><code>openvino</code></td><td><code>best_openvino_model/</code></td><td>Intel CPU / iGPU / x86 工控机</td><td>imgsz, dynamic, half, int8, data, fraction</td></tr><tr><td><code>torchscript</code></td><td><code>best.torchscript</code></td><td>无 Ultralytics 环境的纯 PyTorch 推理</td><td>imgsz, dynamic, half(GPU only), batch</td></tr><tr><td><code>tflite</code></td><td><code>best.tflite</code></td><td>Android / ARM 边缘</td><td>imgsz, int8, data, fraction, batch</td></tr><tr><td><code>ncnn</code></td><td><code>best_ncnn_model/</code></td><td>手机端 / 无 NVIDIA 的 ARM 板</td><td>imgsz, half, batch</td></tr><tr><td><code>coreml</code></td><td><code>best.mlpackage</code></td><td>iOS / macOS</td><td>imgsz, dynamic, half, int8, batch（必须=1）</td></tr><tr><td><code>rknn</code></td><td><code>best_rknn_model/</code></td><td>RK3588 / RK3568</td><td>imgsz, int8, data, fraction, simplify, opset</td></tr><tr><td><code>edgetpu</code> / <code>imx</code></td><td><code>.tflite</code></td><td>Coral / IMX500</td><td>INT8 强制开启</td></tr><tr><td><code>paddle</code></td><td><code>best_paddle_model/</code></td><td>飞桨生态</td><td>imgsz, batch</td></tr></tbody></table></div>
+<p><strong>选型逻辑</strong>：目标硬件有无 NVIDIA GPU → 有则 <code>engine</code>；无则看 CPU 架构 → x86 选 <code>openvino</code>，ARM 选 <code>ncnn</code> / <code>tflite</code> / <code>rknn</code>；只做通用交付或后续再转 → <code>onnx</code>。</p>
+<h3>2.3 三条链路：决定后五个参数的生死</h3>
+<p>这是全文最重要的一张分类表，<code>opset</code> 与 <code>simplify</code> 完全共用同一判据。</p>
+<div class="tw"><table style="min-width:690px"><thead><tr><th>链路类型</th><th>判据</th><th><code>format</code></th><th><code>opset</code></th><th><code>simplify</code></th></tr></thead><tbody><tr><td><strong>直出 ONNX</strong></td><td>产物就是 ONNX 图</td><td><code>onnx</code></td><td>有效，<strong>延续到运行期</strong></td><td>有效</td></tr><tr><td><strong>ONNX 中转</strong></td><td>后端靠 ONNX 解析器读图，转完即弃</td><td><code>engine</code>、<code>rknn</code>、<code>qnn</code>、<code>ascend</code>、<code>xilinx</code>、<code>deepx</code>、<code>pb</code>、<code>saved_model</code>、<code>edgetpu</code>、<code>mnn</code></td><td>有效，<strong>仅构建期</strong></td><td>有效</td></tr><tr><td><strong>不经 ONNX</strong></td><td>从 PyTorch 直接转换</td><td><code>openvino</code>、<code>torchscript</code>、<code>ncnn</code>、<code>paddle</code>、<code>coreml</code>、<code>tflite</code></td><td><strong>静默失效</strong></td><td><strong>静默失效</strong></td></tr></tbody></table></div>
+<p>一个直接的推论：</p>
+<blockquote><p><strong><code>.engine</code> / <code>.rknn</code> 里没有任何 opset 信息。</strong> 构建完成它就不存在了。所以「这个引擎用的是哪个 opset」这个问题没有意义，只有「这个引擎是用 opset X 构建的」有意义。换 TRT 大版本重建，之前的 opset 调优经验随之作废。</p></blockquote>
+<h3>2.4 误区</h3>
+<ul><li><strong><code>format='onnx'</code> 不是终点</strong>。ONNX 是中间表示，性能取决于跑它的 runtime。用它交付可以，用它做性能承诺不行。</li><li><strong><code>engine</code> 与硬件绑定</strong>。A 卡构建的引擎不能拿到 B 卡跑，跨架构、跨 TRT 大版本都不行，必须现场构建。</li><li><strong><code>ncnn</code> 没有 INT8</strong>，只有 FP16；<code>coreml</code> 只支持 batch=1。</li></ul>
+<hr>
+<h2 id="s4">3. <code>opset</code> —— ONNX 算子集版本</h2>
+<h3>3.1 三个版本号，别混</h3>
+<div class="tw"><table><thead><tr><th>名称</th><th>含义</th><th>在哪看</th><th>变了会怎样</th></tr></thead><tbody><tr><td>pip 包版本</td><td>安装的 onnx / onnxruntime 库版本</td><td><code>pip show onnx</code> → 1.16.0</td><td>影响可用算子</td></tr><tr><td><code>ir_version</code></td><td>ONNX <strong>文件格式</strong>版本（protobuf 结构）</td><td>模型字段</td><td>老 runtime 打不开文件</td></tr><tr><td><code>opset</code></td><td><strong>算子集规范</strong>版本</td><td>模型 <code>opset_import</code> 列表</td><td>节点参数写法变化</td></tr></tbody></table></div>
+<p>导出器行为：</p>
+<pre><code class="lang-python">opset_version = self.args.opset or get_latest_opset()</code></pre>
+<p>即不传就用内置推荐值（当前 18，取决于已安装 <code>onnx</code>；PyTorch &lt; 2.4 会自动降档）。</p>
+<h3>3.2 它到底改变什么</h3>
+<p>opset 不管文件格式，管<strong>每个算子节点的签名与参数写法</strong>。典型例子：</p>
+<div class="tw"><table><thead><tr><th>算子</th><th>opset 11</th><th>opset 13</th></tr></thead><tbody><tr><td><code>Squeeze</code> / <code>Unsqueeze</code></td><td><code>axes</code> 是<strong>属性</strong></td><td><code>axes</code> 变成<strong>输入张量</strong></td></tr></tbody></table></div>
+<p>同一张网，opset 一变，节点写法就变。这就是「老解析器认不出 <code>Split-13</code>」的由来。</p>
+<h3>3.3 版本与影响</h3>
+<div class="tw"><table><thead><tr><th>opset</th><th>关键变化</th><th>实践影响</th></tr></thead><tbody><tr><td>9</td><td>检测类基础算子齐备</td><td>极老 runtime（TRT 7 时代）唯一选择</td></tr><tr><td>11</td><td>动态 shape 语义完善，<code>NonMaxSuppression</code> 普及</td><td>老 TensorRT 兼容性最好</td></tr><tr><td>12</td><td>多数 reduce / expand 语义修订</td><td>Ultralytics 8.x 早期默认值</td></tr><tr><td>13</td><td><code>Squeeze</code> / <code>Unsqueeze</code> axes 改输入</td><td>老解析器易翻车</td></tr><tr><td>16 / 17</td><td><code>LayerNormalization</code>、<code>GridSample</code> 进标准</td><td>带注意力结构必需</td></tr><tr><td>18</td><td>当前默认</td><td>新 runtime 友好，老引擎不认</td></tr></tbody></table></div>
+<p><strong>关键事实</strong>：YOLO 检测头用到的算子很朴素（Conv / Concat / Split / Sigmoid / Mul / Resize / Transpose / Slice），opset 11 就能完整表达。<strong>高 opset 的需求来自新结构（注意力、动态插值）和新版 PyTorch 导出器，不来自卷积。</strong></p>
+<h3>3.4 调参策略</h3>
+<ol><li><strong>先不写</strong>，看日志确认实际版本：<code>starting export with onnx 1.16.0 opset 18</code>。</li><li>下游报 <code>Unsupported ONNX opset version</code> / <code>Unsupported operator: Split-13</code> → <strong>逐档降</strong>：18 → 17 → 13 → 12 → 11。</li><li>报 <code>No Op registered for GridSample</code> 这类结构新算子 → <strong>不能降，只能升 runtime 或改写结构</strong>。</li><li>部署到 TRT 8.x → 建议直接写死 <code>opset=12</code>，避免默认值随 ultralytics 升级漂移，导致同一份脚本换台机器结果不同。TRT 10+ 可放开。</li></ol>
+<h3>3.5 三种状态的完整归纳</h3>
+<div class="tw"><table><thead><tr><th>状态</th><th>场景</th><th>判断方法</th></tr></thead><tbody><tr><td>运行期参数</td><td><code>format='onnx'</code></td><td>opset 留在文件里，<code>onnx.load().opset_import</code> 可读出</td></tr><tr><td>构建期参数</td><td>有 ONNX 中转</td><td>日志有 <code>starting export with onnx ... opset N</code></td></tr><tr><td>死参数</td><td>不经 ONNX</td><td>不报错、不告警、产物无变化</td></tr><tr><td><strong>被覆盖</strong></td><td><code>rknn</code> / <code>ascend</code> / <code>xilinx</code> / <code>hailo</code> / RT-DETR 的 TF 导出</td><td>用自身工具链版本，轮不到你决定</td></tr></tbody></table></div>
+<blockquote><p>注意第四种状态与第三种不同：它不是「没用上」，而是「用上了但不是你给的值」。</p></blockquote>
+<h3>3.6 算子兼容性：图能不能被对方读懂</h3>
+<p>opset 决定「语法对不对」，但语法对不等于算子存在。这是两件独立的事：</p>
+<blockquote><p><strong>opset 管「这个 op 该怎么写」，算子表管「有没有这个 op」。</strong></p></blockquote>
+<p>导出能否成功，要过四道关卡，任何一道不过就炸：</p>
+<div class="tw"><table><thead><tr><th>#</th><th>关卡</th><th>判断依据</th><th>不过的表现</th></tr></thead><tbody><tr><td>①</td><td>PyTorch 能否符号化</td><td><code>torch.onnx.symbolic_*</code> 里有没有注册这个 op</td><td><code>unrecognized namespace torchvision::deform_conv2d</code></td></tr><tr><td>②</td><td>是否为 ONNX 标准算子</td><td>该 opset 的算子清单里有没有这个 <code>op_type</code></td><td>只能落到自定义 domain（<code>com.microsoft</code>）</td></tr><tr><td>③</td><td>目标后端是否实现</td><td>TRT/ORT/NCNN 的解析器或插件表里有没有</td><td><code>No importer registered for op: X</code></td></tr><tr><td>④</td><td>语义是否一致</td><td>边界、插值、取整约定是否相同</td><td><strong>不报错，但数值偏差</strong></td></tr></tbody></table></div>
+<p>第 ④ 关最阴，因为它不报错。同一个 <code>GridSample</code>，<code>align_corners=True/False</code>、<code>padding_mode=zeros/border/reflection</code> 在不同后端上的边界处理并不完全一致，误差在小目标上会被放大。</p>
+<h4>三个高危算子</h4>
+<p><strong>① <code>GridSample</code> —— 版本迟到 + 后端缺失</strong></p>
+<ul><li>它是 <strong>opset 16 才进入标准</strong>的新算子（ONNX PR #3557）。低于 16 导出直接失败。</li><li>PyTorch 侧 <code>F.grid_sample</code> 实际走 <code>torch.grid_sampler</code>，opset ≥ 16 时映射为单个 <code>GridSample</code> 节点；低 opset 无实现。</li><li>TensorRT 侧典型报错：</li></ul>
+<pre><code>  [TRT] No importer registered for op: GridSample. Attempting to import as plugin.
+  [TRT] Searching for plugin: GridSample, plugin_version: 1
+  [TRT] Assertion failed: creator &amp;&amp; "Plugin not found..."</code></pre>
+<p>即 TRT 会<strong>尝试以插件方式兜底</strong>，找不到注册的插件就断言失败。部分 TRT 版本/平台内置了该插件，部分没有——这解释了为什么同一个模型「同事的机器能导，你的不能」。</p>
+<p><strong>② <code>DeformableConv</code> —— 三重问题叠加</strong></p>
+<p>这是兼容性最差的一类算子，因为它同时踩三条：</p>
+<div class="tw"><table><thead><tr><th>问题</th><th>具体表现</th></tr></thead><tbody><tr><td>无原生符号化</td><td><code>torchvision::deform_conv2d</code> 未注册 symbolic，直接报 <code>unrecognized namespace</code></td></tr><tr><td>非标准算子</td><td>只能映射到 <code>com.microsoft::DeformConv</code>，属私有 domain，仅部分后端认</td></tr><tr><td>展开代价爆炸</td><td>用标准算子模拟时，要把 offset 采样展开成 <code>GatherND</code> / <code>GatherElements</code> + 双线性插值 + 逐核位置的 Conv</td></tr></tbody></table></div>
+<p>第三条最容易被低估。展开后的中间张量量与「输入通道 × k² 上采样」成正比：实际案例中，<code>deform_conv</code> 在 256×256、7×7 核、54 通道下会同时持有数张数百 MB 的张量，显存直接打爆，Windows 上还会触发 GPU watchdog 把设备踢掉。</p>
+<p>所以对 DeformConv，问题往往不是「导不出来」，而是「导出来大到跑不动」。三条出路，按代价排序：</p>
+<ol><li><strong>换结构</strong>：把可变形卷积换成普通卷积 + 注意力（多数工业检测任务上精度损失可接受）</li><li><strong>走私有 domain</strong>：映射到 <code>com.microsoft::DeformConv</code>，前提是目标后端明确支持</li><li><strong>自己写插件</strong>：TRT 侧实现 <code>IPluginV2DynamicExt</code>，成本最高但性能最好</li></ol>
+<h4>它到底是什么，为什么注定难导</h4>
+<p>普通卷积的采样位置是<strong>固定整数格点</strong>：</p>
+<pre><code>y(p0) = Σ_{pn ∈ R} w(pn) · x(p0 + pn)          R = {(0,0),(±1,0),(0,±1),(±1,±1)} 之类</code></pre>
+<p><code>p0 + pn</code> 永远是整数坐标，所以可以 im2col 展开成矩阵乘法，硬件有原生通路。</p>
+<p>可变形卷积在采样点上再加一个<strong>网络学出来的连续偏移</strong>：</p>
+<pre><code>y(p0) = Σ_{pn ∈ R} w(pn) · x(p0 + pn + Δpn)     Δpn = offset 分支的输出，实数</code></pre>
+<p>DCNv2 再乘一个调制标量（<code>Δmn ∈ [0,1]</code>）：</p>
+<pre><code>y(p0) = Σ_{pn ∈ R} w(pn) · x(p0 + pn + Δpn) · Δmn</code></pre>
+<p><strong>问题就出在 <code>Δpn</code> 是小数。</strong> 采样点落在像素之间，没有现成值可取，必须对 4 个邻点做<strong>双线性插值</strong>：</p>
+<pre><code>x(p) = Σ_{q ∈ 4邻点} G(q, p) · x(q)          G = 双线性权重，随 p 连续变化</code></pre>
+<p>这一步彻底打破了「固定格点」的前提：</p>
+<ul><li><strong>无法 im2col</strong>：每个输出位置要采的坐标都不同，凑不成一个统一的矩阵。</li><li><strong>不是标准算子</strong>：ONNX 算子表里没有「数据依赖坐标采样」这一类原语（<code>GridSample</code> 是它最接近的亲戚，但语义不同 —— GridSample 是整图重采样，DeformConv 是逐输出位置的局部加权）。</li><li><strong>语义容易走偏</strong>：插值时边界怎么补、坐标原点算 0 还是 0.5、<code>align_corners</code> 取哪个，各实现不完全一致 —— 这一条对应四道关卡的第 ④ 关，不报错只出数值偏差。</li></ul>
+<h4>展开代价的量化（这一条比前两条更致命）</h4>
+<p>要用标准算子模拟，只能逐核位置展开。以 <code>H=W=256、C=54、k=7</code>（<code>k²=49</code>）为例：</p>
+<div class="tw"><table><thead><tr><th>中间张量</th><th>元素数</th><th>FP32 占用</th></tr></thead><tbody><tr><td>采样结果 <code>[N, k²·C, H, W]</code></td><td>49 × 54 × 256 × 256 ≈ <strong>1.73 亿</strong></td><td>≈ <strong>693 MB</strong></td></tr><tr><td>双线性 4 邻点（若都实体化）</td><td>×4</td><td>≈ <strong>2.7 GB</strong></td></tr><tr><td>offset 张量 <code>[N, 2k², H, W]</code></td><td>2 × 49 × 256 × 256 ≈ 642 万</td><td>≈ 26 MB</td></tr></tbody></table></div>
+<p><strong>单层就要几百 MB 到 GB 级中间态。</strong> 工业模型里可变形卷积往往放在多尺度特征上，叠几层后显存必然打爆；Windows 上还会撞上 GPU watchdog（单次 kernel 超时约 2 秒），设备被直接踢掉，报错信息看起来像驱动崩溃，与「算子不兼容」毫无字面关联 —— 这是最难归因的一类。</p>
+<h4>三代差异（越新越难导）</h4>
+<div class="tw"><table><thead><tr><th>版本</th><th>额外机制</th><th>导出难度</th></tr></thead><tbody><tr><td>DCNv1</td><td>仅 offset</td><td>已需展开，代价高</td></tr><tr><td>DCNv2</td><td>+ 调制 mask <code>Δmn</code></td><td>展开后再多一路逐元素乘，显存再涨</td></tr><tr><td>DCNv3</td><td>多组 offset（group 内共享）、depthwise 形式</td><td>展开逻辑复杂数倍，主流 exporter 覆盖不全</td></tr></tbody></table></div>
+<h4>三条出路的真实代价</h4>
+<div class="tw"><table><thead><tr><th>出路</th><th>做法</th><th>代价</th><th>何时选</th></tr></thead><tbody><tr><td>换结构</td><td>普通卷积 + 注意力（CBAM / ECA / 你的 LWGA 类）</td><td>mAP 可能掉 0.3~1.0，需重训</td><td><strong>默认选这条</strong></td></tr><tr><td>私有 domain</td><td><code>com.microsoft::DeformConv</code></td><td>只有 ORT 认；TRT 仍需插件兜底</td><td>部署栈固定为 ONNX Runtime</td></tr><tr><td>写插件</td><td>TRT <code>IPluginV2DynamicExt</code></td><td>需 CUDA 功底 + 逐 TRT 版本维护</td><td>性能是硬指标且团队有能力</td></tr></tbody></table></div>
+<p><strong>判断规则</strong>：先问「这个可变形卷积带来的涨点，值不值得一套自定义插件」。多数工业检测场景里，DCN 的收益来自「适应几何形变」，而焊接飞溅这类缺陷本身没有明显几何形变需求 —— 换成带注意力的普通卷积，精度通常更稳，部署成本低一个量级。</p>
+<h4>一个容易踩的时序坑</h4>
+<p><code>torchvision.ops.deform_conv2d</code> 在 <strong>PyTorch 2.x + torchvision 0.17+</strong> 里才开始被 <code>torch.onnx</code> 部分识别（走 <code>torchvision::deform_conv2d</code> 私有 domain），而 mmcv 的 <code>ModulatedDeformConv2d</code> 则依赖 <code>mmcv</code> 自带的 ONNX 导出函数（需显式调用，不是自动的）。所以同一份「可变形卷积」代码，换个实现库，导出行为完全不同。<strong>排查时先确认用的是哪个实现，而不是先怀疑 opset。</strong></p>
+<p><strong>③ 自定义 <code>C2f</code> / 注意力模块 —— 结构本身不是问题</strong></p>
+<p><code>C2f</code> 用的全是标准算子（<code>Conv</code> / <code>Split</code> / <code>Concat</code> / <code>Sigmoid</code> / <code>Mul</code>），<strong>能正常导出</strong>。真正会炸的是它内部藏的东西：</p>
+<div class="tw"><table><thead><tr><th>藏了什么</th><th>后果</th><th>隐蔽程度</th></tr></thead><tbody><tr><td>纯 <code>nn.Module</code> 组合（Conv/BN/激活/拼接）</td><td>正常导出</td><td>—</td></tr><tr><td>自定义 <code>autograd.Function</code> 或 CUDA 扩展</td><td>变成 <code>prim::PythonOp</code> 或直接失败</td><td>报错，好查</td></tr><tr><td><code>F.scaled_dot_product_attention</code></td><td>低 opset 无对应算子，退化为 MatMul 链或失败</td><td>报错或图膨胀</td></tr><tr><td><code>torch.einsum</code></td><td>展开成 <code>Transpose + MatMul</code> 组合，后端难融合，性能打折</td><td>不报错，性能差</td></tr><tr><td><strong>数据依赖的控制流</strong></td><td><code>if x.sum() &gt; 0:</code> 在 tracing 时被<strong>烧成常量</strong>，只保留一个分支</td><td><strong>不报错，静默错误</strong></td></tr></tbody></table></div>
+<p>最后一行是最危险的：<code>torch.onnx.export</code> 默认是 <strong>tracing</strong>，不是 scripting。它只记录「这一条样例输入走过的路径」，任何依赖输入数值的 <code>if</code> 都只导出当时那个分支。导出成功、精度看着也正常，换一批数据就错——这类问题只能靠多组输入对比发现。</p>
+<h4>排查四步法</h4>
+<pre><code class="lang-python">import onnx, collections
+
+m = onnx.load("best.onnx")
+
+# 1. 结构合法性
+onnx.checker.check_model(m)
+
+# 2. 算子频次：先看有没有非常规算子
+print(collections.Counter(n.op_type for n in m.graph.node).most_common())
+
+# 3. 非标准 domain
+print({n.domain for n in m.graph.node if n.domain not in ("", "ai.onnx")})
+
+# 4. 定位到具体节点
+for n in m.graph.node:
+    if n.op_type in {"GridSample", "DeformConv"}:
+        print(n.op_type, n.name, list(n.input))</code></pre>
+<p>配色之外的三条经验：</p>
+<ol><li><strong>TRT 报错里带 node number 和 name</strong>，直接去 Netron 搜这个名字，比读日志快。</li><li><strong>先用 <code>simplify=False</code> 导一版</strong>。化简会改变节点结构，出问题时它是最先要排除的变量。</li><li><strong>数值对不上用 Polygraphy 逐层比对</strong>：<code>polygraphy run model.onnx --trt --onnxrt --validate</code> 能定位到第一个发散的输出层，比自己写脚本快得多。</li></ol>
+<hr>
+<h2 id="s5">4. <code>simplify</code> —— ONNX 图化简</h2>
+<h3>4.1 语义</h3>
+<p><code>simplify=True</code> 时，导出器在 <code>torch.onnx.export</code> <strong>之后</strong>调用 <code>onnxslim.slim(model)</code> 做一次等价重构，再落盘（老版本用 <code>onnx-simplifier</code>，语义相同）。</p>
+<p>四类动作：</p>
+<div class="tw"><table><thead><tr><th>动作</th><th>内容</th><th>收益</th></tr></thead><tbody><tr><td>常量折叠</td><td>能静态算出的子图（<code>Shape→Gather→Unsqueeze→Concat</code>）直接算成常量</td><td>省掉推理期 shape 计算</td></tr><tr><td>算子融合</td><td><code>Conv + BN</code> 合成一个卷积（BN 的 scale/shift 折进卷积核）</td><td>省一次逐通道乘加</td></tr><tr><td>冗余消除</td><td>删 <code>Identity</code>、多余 <code>Cast</code>、成对 <code>Transpose</code>、重复 <code>Constant</code></td><td>减少拷贝与 kernel 启动</td></tr><tr><td>死代码清理</td><td>移除不可达节点与未使用 initializer</td><td>文件变小、加载变快</td></tr></tbody></table></div>
+<h3>4.2 收益落在哪里（最易被高估的一节）</h3>
+<div class="tw"><table><thead><tr><th>后端</th><th>收益</th></tr></thead><tbody><tr><td><strong>CPU（ORT / OpenVINO）</strong></td><td><strong>明显</strong>。逐节点调度，节点少 20% 往往就是延迟直接下降</td></tr><tr><td><strong>GPU / TensorRT</strong></td><td><strong>不在速度，在能不能跑起来</strong>。并行度高、launch 开销占比小，加速通常个位数百分比；但 TRT 解析器对未化简的多分支图容忍度低，化简后原本失败的模型常能构建成功</td></tr><tr><td>通用</td><td>节点数减 10%~30%，体积同步下降，加载更快</td></tr></tbody></table></div>
+<p><strong>它不做什么</strong>（边界必须说清）：</p>
+<ul><li>不改数值语义，不降精度，不是量化</li><li><strong>不剪枝、不压缩权重</strong>：参数量一个没少，别指望 25 MB 变 5 MB</li><li>不提升 mAP，与精度无关</li></ul>
+<h3>4.3 与 <code>opset</code> 的分工</h3>
+<p>两者生效前提完全相同（都要有 ONNX 图），作用阶段不同：</p>
+<div class="tw"><table><thead><tr><th></th><th><code>opset</code></th><th><code>simplify</code></th></tr></thead><tbody><tr><td>作用时机</td><td>图<strong>生成时</strong></td><td>图<strong>生成后</strong></td></tr><tr><td>改变什么</td><td>节点<strong>语法</strong>（<code>Squeeze</code> 的 axes 从属性改输入）</td><td>节点<strong>数量与结构</strong>（删冗余、融算子）</td></tr><tr><td>依赖</td><td><code>onnx</code> 库版本</td><td><code>onnxslim</code> + <code>onnxruntime</code></td></tr><tr><td>失败表现</td><td><strong>报错</strong>（导不出来，反而不会误判）</td><td><strong>只 warning，跳过化简继续导出</strong>（更容易误判）</td></tr><tr><td>能否事后补做</td><td>不能，必须重导</td><td><strong>能</strong>，对已有 <code>.onnx</code> 单独跑 <code>onnxslim.slim()</code></td></tr></tbody></table></div>
+<p>用写文档类比：<code>opset</code> 是动笔前选定哪一版排版规范，<code>simplify</code> 是完稿后请编辑删掉重复啰嗦的句子。</p>
+<h3>4.4 风险与关闭时机</h3>
+<p>三种情况该关：</p>
+<ol><li><strong>TRT 解析失败</strong>：onnxslim 生成的融合算子（如自定义 <code>Swish</code>）在你的 TRT 版本未注册 → <code>simplify=False</code> 反而能成功。</li><li><strong>输出数值偏移</strong>：动态 shape + 复杂 <code>Slice</code> 偶发。判断方法：同批图分别跑原始与 <code>_slim</code> 版本，比对输出最大绝对误差（应 &lt; 1e-5）。</li><li><strong>要排查导出问题</strong>：想看 PyTorch 到底导出了什么结构时，关掉它，否则你看到的是已被改过的图。</li></ol>
+<p>⚠️ <strong>最容易踩的坑</strong>：化简异常只 <code>LOGGER.warning("simplifier failure")</code> 而<strong>不中断导出</strong>。此时你手里是一个未化简的模型，却以为已经处理干净了。</p>
+<h3>4.5 <code>onnxsim</code> 与 <code>onnxslim</code>：两个工具，不是同一个</h3>
+<p>名字像，实现完全不同，混用会得出错误结论。</p>
+<div class="tw"><table><thead><tr><th></th><th><code>onnxsim</code>（onnx-simplifier）</th><th><code>onnxslim</code>（OnnxSlim）</th></tr></thead><tbody><tr><td>实现</td><td>C++ 后端 + ONNX Runtime 执行折叠</td><td><strong>纯 Python</strong>，依赖 onnx / onnxruntime</td></tr><tr><td>命令</td><td><code>python -m onnxsim in.onnx out.onnx</code></td><td><code>python -m onnxslim in.onnx out.onnx</code></td></tr><tr><td>迭代方式</td><td>fixed-point 循环，默认最多 50 轮</td><td>单轮优化 pass 链</td></tr><tr><td>Ultralytics</td><td><strong>8.x 新版本已不用它</strong></td><td><code>onnxslim==0.1.34</code>（锁版本）</td></tr></tbody></table></div>
+<p>Ultralytics 8.3.0 的实际代码（<code>export_onnx</code>）：</p>
+<pre><code class="lang-python">if self.args.simplify:
+    requirements += ["onnxslim==0.1.34", "onnxruntime" + ("-gpu" if torch.cuda.is_available() else "")]
+...
+if self.args.simplify:
+    try:
+        import onnxslim
+        LOGGER.info(f"{prefix} slimming with onnxslim {onnxslim.__version__}...")
+        model_onnx = onnxslim.slim(model_onnx)
+    except Exception as e:
+        LOGGER.warning(f"{prefix} simplifier failure: {e}")</code></pre>
+<p>两点值得注意：<strong>版本被钉死</strong>（0.1.34），说明不同版本的融合策略不一致，会改变产物；<strong>异常被吞掉</strong>，只有一条 warning。</p>
+<h4>它到底做了什么</h4>
+<p><code>onnxsim</code> 的流程是四步循环，<code>onnxslim</code> 是同一思路的单轮版本：</p>
+<pre><code>① 形状推断   给每个中间张量标上 shape
+② 图优化 pass 消除冗余算子、合并等价子图（ONNX Optimizer）
+③ 常量折叠   如果某节点的所有输入都是常量，直接算出结果替换该节点   ← 核心
+④ 数值校验   用随机输入跑原图与简化图，比对输出</code></pre>
+<p><strong>为什么第 ③ 步是最有价值的</strong>：PyTorch 是 tracing 导出，<code>x.view(b, c, -1)</code> 这种写法会被记成 <code>Shape → Gather → Unsqueeze → Concat → Reshape</code> 五个节点，哪怕输入 shape 完全静态。常量折叠把这整条链算成一个常量，<code>Reshape</code> 的目标 shape 直接变成字面量。</p>
+<p>所以经常看到的现象是：一个纯 <code>view</code> 的模型导出后有 20 多个节点，简化后只剩 1 个 <code>Reshape</code>。</p>
+<h4>七个失效场景</h4>
+<div class="tw"><table><thead><tr><th>场景</th><th>表现</th><th>处理</th></tr></thead><tbody><tr><td><strong>动态 shape</strong></td><td><code>Shape</code> 链的值依赖运行时输入，无法折叠；shape 推断还可能冲突</td><td>接受部分化简；或先用固定 shape 简化再改回动态</td></tr><tr><td><strong>自定义 domain 算子</strong></td><td><code>com.microsoft::DeformConv</code> 没有 shape 推断规则 → 后续节点形状未知，化简停在半路</td><td>确认产物是否真的简化了（比节点数）</td></tr><tr><td><strong>超大常量张量</strong></td><td>常量折叠要真算一次，可能申请巨量内存 → OOM 或极慢</td><td><code>--no-large-tensor</code>，或 <code>skip-optimizer</code></td></tr><tr><td><strong>简化后数值偏差</strong></td><td>罕见（1e-6 级），但 <code>Resize</code> / <code>GridSample</code> 的边界处理会被放大</td><td>逐层比对，超 1e-5 就 <code>simplify=False</code></td></tr><tr><td><strong>生成了后端不认的融合算子</strong></td><td>如把 <code>x*sigmoid(x)</code> 融成单个 <code>Swish</code>，而 TRT 版本未注册该算子</td><td>反而更炸，必须关掉</td></tr><tr><td><strong><code>check=False</code> 仍返回模型</strong></td><td>数值校验失败，工具照样给你结果</td><td>必须读 <code>check</code> 标志，不能只看「跑完了」</td></tr><tr><td><strong>版本漂移</strong></td><td>不同版本融合策略不同，同一模型产出的 <code>.onnx</code> 节点数不同</td><td>锁版本（这就是 0.1.34 的原因）</td></tr></tbody></table></div>
+<h4>一个反直觉的张力</h4>
+<p><code>simplify</code> 对<strong>动态 shape</strong> 模型的潜在收益更大（因为 Shape 链更多、冗余更重），但<strong>成功率更低</strong>（因为折叠的前提「输入是常量」不成立）。</p>
+<p>所以动态模型上简化常常是「做了一半」：能折的折了，剩下的原样留着。这时候不必纠结，看节点数减少比例比看日志更可靠：</p>
+<pre><code class="lang-python">import onnx
+before = len(onnx.load("best.onnx").graph.node)
+after  = len(onnx.load("best_slim.onnx").graph.node)
+print(f"{before} -&gt; {after}  ({(1-after/before)*100:.1f}% 减少)")</code></pre>
+<h4>安全使用顺序</h4>
+<ol><li><code>simplify=False</code> 导一版，作为<strong>唯一可信的 baseline</strong>。</li><li><code>simplify=True</code> 再导一版，比节点数与文件大小。</li><li>两版跑同一批图，比输出最大绝对误差（&gt; 1e-5 就关掉）。</li><li>两版都跑 <code>yolo val</code>，精度一致才留下简化版。</li><li>目标后端能构建成功，才算真正通过。</li></ol>
+<hr>
+<h2 id="s6">5. <code>dynamic</code> —— 输入契约</h2>
+<h3>5.1 语义</h3>
+<p><code>dynamic</code> 决定的是<strong>维度长度在什么时候被确定</strong>，不是「能不能传符号」。</p>
+<pre><code class="lang-python">dynamic = {"images": {0: "batch", 2: "height", 3: "width"}}
+dynamic["output0"] = {0: "batch", 2: "anchors"}   # 检测模型额外加这条</code></pre>
+<div class="tw"><table><thead><tr><th></th><th>产物里记录的输入声明</th><th>允许送入的 shape</th><th>送错的后果</th></tr></thead><tbody><tr><td><code>dynamic=False</code></td><td><code>[1, 3, 640, 640]</code>（全是 <code>dim_value</code>）</td><td>只有这一种（含导出时的 batch）</td><td>形状不匹配，直接报错</td></tr><tr><td><code>dynamic=True</code></td><td><code>['batch', 3, 'height', 'width']</code>（三个 <code>dim_param</code>）</td><td>任意 <code>[N,3,H,W]</code>，N≥1，H/W 为 stride 倍数</td><td>非对齐尺寸报错</td></tr></tbody></table></div>
+<p>用函数类比：</p>
+<pre><code class="lang-python"># dynamic=False：常量写死
+def forward(x=[1,3,640,640]): ...      # 传别的直接报错
+
+# dynamic=True：改成形参
+def forward(batch=1, height=640, width=640): ...   # 传什么用什么</code></pre>
+<p>两点必须拧清：</p>
+<ol><li><strong>符号只是待填位置的名称，你运行时的输入永远是数字。</strong> <code>dynamic=True</code> 的模型照样可以喂 640×640（把 <code>height</code>/<code>width</code> 填成 640），行为与固定尺寸模型一致。它<strong>放开的是取值自由度，不是强制变化</strong>。</li><li><strong>变了的是长度，不是位置。</strong> <code>[N,C,H,W]</code> 的四轴结构由架构定义，<code>dynamic</code> 完全不动它——第 0 轴永远是 batch，第 1 轴永远是 channel。</li></ol>
+<h3>5.2 四个维度，为什么只有三个能符号化</h3>
+<div class="tw"><table style="min-width:690px"><thead><tr><th>位置</th><th>名称</th><th>含义</th><th>是否进入权重形状</th><th>可否符号化</th></tr></thead><tbody><tr><td>0</td><td>N / batch</td><td>一次前向处理的图片张数</td><td>否（卷积核跨样本共享）</td><td><strong>可</strong></td></tr><tr><td>1</td><td>C / channel</td><td>通道数，固定 3（RGB）</td><td><strong>是</strong>（首层卷积 <code>in_channels=3</code> 写进权重）</td><td>否</td></tr><tr><td>2</td><td>H / height</td><td><strong>网络输入</strong>高度</td><td>否（卷积沿 H 滑动，与具体值无关）</td><td><strong>可</strong></td></tr><tr><td>3</td><td>W / width</td><td><strong>网络输入</strong>宽度</td><td>否（同上）</td><td><strong>可</strong></td></tr></tbody></table></div>
+<p><strong>判据是第三列，不是「2D 图像所以两个空间轴」。</strong> 卷积核形状是 <code>[C_out, C_in, k, k]</code>，其中没有任何一项是 N、H、W，所以这三个轴改成变量只需改形状声明，权重一个字节不动；而 C 被固定进第一层卷积核，要改成变量就必须重建权重——这不是声明能解决的。</p>
+<p>顺带说明「为什么是两个空间轴」：2D 图像的每个通道是一张二维网格，需两个独立坐标。若换成体数据（CT 体素）会变 <code>[N,C,D,H,W]</code>，可符号化维度随之增加——这是<strong>数据形态决定的结果，不是写死的规则</strong>。</p>
+<p>输出端同理：输入 H/W 一变，<code>output0</code> 的 anchors 维跟着变，也是符号维度。所以完整的动态接口是<strong>输入 3 个符号（N、H、W）+ 输出 2 个符号（batch、anchors）</strong>，而通道维 3 与类别维 <code>4+nc</code> 在两端都是常量。</p>
+<h3>5.3 H/W 指什么：letterbox，不是裁剪</h3>
+<p><strong>H/W 是 letterbox 之后送入网络的张量尺寸，不是原图尺寸。</strong> 这是理解错位的主要来源。</p>
+<pre><code>1920×1080 原图  →  等比缩放 640×360  →  补边 640×640  →  送入网络</code></pre>
+<p>网络看到的 H=640、W=640，原图高度 1080 完全不出现在张量里。推理后框架按 <code>ratio_pad</code>（缩放比 + 补边量）把框坐标投回原图坐标系。</p>
+<div class="tw"><table><thead><tr><th>原图</th><th>letterbox 后</th><th>缩放比</th><th>补边</th></tr></thead><tbody><tr><td>1080×1080</td><td>640×640</td><td>0.593</td><td><strong>无</strong>（正方形最省事）</td></tr><tr><td>1920×1080</td><td>640×640</td><td>0.333</td><td>上下各 140 px</td></tr><tr><td>1280×720</td><td>640×640</td><td>0.5</td><td>上下各 140 px</td></tr><tr><td>640×640</td><td>640×640</td><td>1.0</td><td>无</td></tr></tbody></table></div>
+<p>⚠️ <strong>YOLO 不会裁剪图片。</strong> 裁剪丢内容（缺陷检测里等于直接丢掉边缘飞溅），且无法还原坐标；letterbox 保证内容全保留。补边值 114，不影响结果，反算坐标时排除。</p>
+<p><strong>小目标代价要算清楚</strong>：1080 缩放 0.593 倍，原图 5 px 的缺陷在网络眼中只剩 3 px。三条对策按性价比：</p>
+<ol><li>提高 <code>imgsz</code>（1080→1088，必须是 32 倍数，显存约 2.9 倍）</li><li>滑窗切片推理（SAHI 类做法），高分辨率小目标的标准解法</li><li>训练分辨率与部署分辨率对齐（部署 1088 就用 1088 训练）</li></ol>
+<h3>5.4 H/W 一变，输出跟着变</h3>
+<pre><code>anchors = (H/8)(W/8) + (H/16)(W/16) + (H/32)(W/32)</code></pre>
+<div class="tw"><table><thead><tr><th>输入</th><th>标准三头（8/16/32）</th><th>P2–P4 三头（4/8/16）</th></tr></thead><tbody><tr><td>320×320</td><td>2100</td><td>8400</td></tr><tr><td>640×640</td><td>8400</td><td><strong>33600</strong></td></tr><tr><td>1280×1280</td><td>33600</td><td>134400</td></tr></tbody></table></div>
+<blockquote><p>P2–P4 计算示例（640 输入）：<code>160² + 80² + 40² = 25600 + 6400 + 1600 = 33600</code>。</p></blockquote>
+<p><strong>这就是动态模型最常见的解码错误</strong>：代码里把 8400 写死，换成其他尺寸后数组越界，或只读前 8400 个锚点剩下全丢。下游必须按实际输入尺寸读 <code>output0</code> 的第二维。</p>
+<p>对齐要求也随之变化：H/W 须是<strong>最大 stride 的倍数</strong>。去掉 P5 后理论上是 16，若颈部仍保留 stride 32 分支则还是 32。直接查 <code>model.model.stride.max()</code>，别照抄 32。</p>
+<h3>5.5 代价</h3>
+<div class="tw"><table><thead><tr><th>代价</th><th>说明</th></tr></thead><tbody><tr><td><strong>导出走 CPU</strong></td><td><code>torch.onnx.export(self.model.cpu() if dynamic else self.model, ...)</code>，注释写明 <code>dynamic=True only compatible with cpu</code>。这是它与 <code>half</code> 互斥的根因</td></tr><tr><td><strong>吞吐下降</strong></td><td>TRT 无法为单一 shape 做最优 kernel 选择与显存复用，常见 5%~20% 损失</td></tr><tr><td><strong>需要 optimization profile</strong></td><td>必须给 min/opt/max 三组 shape，超出直接报错；给太宽则首帧慢、显存涨</td></tr><tr><td><strong>算子退化</strong></td><td>依赖静态 shape 的融合（某些 Resize/Concat 折叠）失效，节点数变多</td></tr><tr><td><strong>精度异常难查</strong></td><td>符号维度会让部分算子走不同 kernel 分支，出问题定位成本高</td></tr></tbody></table></div>
+<h3>5.6 源码级硬约束</h3>
+<pre><code class="lang-python"># half 与 dynamic 互斥
+assert not self.args.dynamic, "half=True not compatible with dynamic=True, i.e. use only one."
+
+# INT8 引擎强制 dynamic
+if self.args.int8 and engine:
+    self.args.dynamic = True
+
+# dynamic 引擎缺 max batch 会告警
+if self.args.dynamic and shape[0] &lt;= 1:
+    LOGGER.warning("'dynamic=True' model requires max batch size, i.e. 'batch=16'")</code></pre>
+<p>推论：</p>
+<ul><li><code>dynamic=True</code> + <code>half=True</code> → <strong>断言失败</strong>，不是警告，没有折中。要 FP16 又要多尺寸，只能按几档固定 shape 分别导出。</li><li><code>format='engine' int8=True</code> → 自动 <code>dynamic=True</code>，不必手动加。</li><li><code>dynamic=True batch=1</code> 导引擎 → 动态批完全无收益，白白损失性能。做动态批必须显式 <code>batch=8/16</code>。</li><li><strong><code>dynamic=False</code> 不代表只能 batch=1</strong>：<code>batch=8</code> 导出就固定成 8，仍可批处理。<code>batch</code> 决定固定多少，<code>dynamic</code> 决定是否留符号，两者独立。</li></ul>
+<h3>5.7 什么时候真的需要</h3>
+<p><strong>需要</strong>：产线来图分辨率不固定（相机分档、不同工位）、batch 随负载浮动、一个引擎服务多个 <code>imgsz</code>。</p>
+<p><strong>不需要（占大多数）</strong>：固定工位、固定相机、固定批处理策略。此时换来更快推理和更小显存碎片。</p>
+<p><strong>更优折中</strong>：导出 2~3 个固定尺寸引擎（640 / 960 / 1280），运行时按图尺寸分派。通常比单一动态引擎更快，也更好定位问题。</p>
+<hr>
+<h2 id="s7">6. <code>half</code> —— FP16</h2>
+<h3>6.1 语义</h3>
+<p>把权重与激活从 FP32 降到 FP16（IEEE 754 binary16：1 符号 + 5 指数 + 10 尾数，范围约 ±65504，最小正规数约 6.1e-5）。<strong>只改数值精度，不改图结构</strong>，是六参数里风险最低的加速手段。</p>
+<p>⚠️ <strong>与 <code>int8</code> 的本质区别</strong>：FP16 <strong>仍是浮点数</strong>，只是尾数少 13 位，指数量级范围照旧覆盖正常激活值；INT8 <strong>不是浮点</strong>，是把连续值仿射映射到 256 个固定台阶。前者误差是「小数点后位数变少」，后者是「分辨率被台阶锁死」——<strong>不可逆</strong>。</p>
+<h3>6.2 收益</h3>
+<div class="tw"><table><thead><tr><th>维度</th><th>变化</th></tr></thead><tbody><tr><td>模型体积</td><td>约减半</td></tr><tr><td>显存</td><td>权重减半，激活减半，端到端常降 30%~50%</td></tr><tr><td>吞吐</td><td>Ampere / Ada / Hopper 上 FP16 Tensor Core 峰值远高于 FP32，检测模型实测常 1.5~3×</td></tr><tr><td>延迟</td><td>受 kernel 覆盖度影响；小模型可能受限于访存而非算力，提升不如大模型明显</td></tr></tbody></table></div>
+<h3>6.3 约束（源码行为）</h3>
+<pre><code class="lang-python">if self.args.half and self.args.int8:
+    LOGGER.warning("half=True and int8=True are mutually exclusive, setting half=False.")
+    self.args.half = False
+
+if self.args.half and onnx and self.device.type == "cpu":
+    LOGGER.warning("half=True only compatible with GPU export, i.e. use device=0")
+    self.args.half = False</code></pre>
+<div class="tw"><table><thead><tr><th>约束</th><th>表现</th></tr></thead><tbody><tr><td>与 <code>int8</code> 互斥</td><td><strong>不报错，静默把 half 关掉</strong>。你以为导出了 FP16，实际拿到 INT8</td></tr><tr><td>CPU 导出</td><td><code>device=cpu</code> 时强制关闭，导出 FP32。要 FP16 必须 <code>device=0</code></td></tr><tr><td>与 <code>dynamic</code> 互斥</td><td><strong>断言失败</strong>（见 5.6）</td></tr><tr><td>格式支持有限</td><td><code>pb</code> / <code>paddle</code> / <code>edgetpu</code> / <code>qnn</code> / <code>xilinx</code> 不支持 FP16</td></tr></tbody></table></div>
+<h3>6.4 精度影响</h3>
+<p>检测任务上 mAP 变化通常在 0.3 点以内，多数无损。真正的风险不是精度而是<strong>溢出</strong>：极端输入（过曝、异常归一化系数）可能让 FP16 饱和到 <code>inf</code>。实操对策——导出后跑一次 <code>yolo val</code> 对比基线，落在 ±0.3 内即可收工。</p>
+<hr>
+<h2 id="s8">7. <code>int8</code> —— INT8 训练后量化（PTQ）</h2>
+<h3>7.1 语义</h3>
+<p>把 FP32 权重与激活映射到 INT8（−128~127）。权重范围可离线统计，但<strong>激活是运行时值</strong>，必须先用一批真实图片统计每层分布、算出 scale 与 zero-point，这叫<strong>校准（calibration）</strong>，整体流程叫 PTQ。</p>
+<p>所以 <code>int8</code> 与其他五个参数的本质区别是：<strong>它是一个需要数据的流程，不是一个开关。</strong></p>
+<h3>7.2 校准参数</h3>
+<div class="tw"><table><thead><tr><th>参数</th><th>默认</th><th>用法</th></tr></thead><tbody><tr><td><code>data</code></td><td><code>None</code></td><td>校准用 yaml。不传会退到任务默认数据集并告警 —— <strong>此时量化精度不可信</strong></td></tr><tr><td><code>split</code></td><td><code>'val'</code></td><td>从哪个划分取图</td></tr><tr><td><code>fraction</code></td><td><code>1.0</code></td><td><code>0.1</code> = 10%，整数 <code>&gt;1</code> = 具体张数</td></tr></tbody></table></div>
+<pre><code class="lang-bash">yolo export model=best.pt format=engine int8=True data=weld.yaml split=train fraction=0.15 batch=8</code></pre>
+<p><strong>校准集三条原则</strong>：</p>
+<ol><li><strong>覆盖真实工况</strong>。校准集分布 = 量化误差来源。低照度、反光、不同批次工件必须都在里面。</li><li><strong>不要用 val</strong>。默认 <code>split='val'</code> 会让评估乐观（评估数据参与了参数拟合）。取 <code>split='train'</code> 子集，val 完整留给最终验证。</li><li><strong>100~500 张足够</strong>。再多边际收益很小；少于 50 张 scale 估计方差过大。</li></ol>
+<h3>7.3 各后端实现差异</h3>
+<div class="tw"><table><thead><tr><th>后端</th><th>实现</th><th>备注</th></tr></thead><tbody><tr><td><code>engine</code></td><td>TRT 熵校准（<code>IInt8EntropyCalibrator2</code>），per-tensor 激活 + per-channel 权重</td><td>校准表会缓存；换校准集后精度异常先清缓存</td></tr><tr><td><code>openvino</code></td><td>NNCF PTQ</td><td>支持逐层精度对比，敏感层可回退 FP16</td></tr><tr><td><code>onnx</code></td><td>ORT 静态量化（新版支持）</td><td>早期 8.x 无量化分支，<code>int8=True</code> 不生效，以日志与产物名为准</td></tr><tr><td><code>tflite</code></td><td>全整型量化</td><td>输入输出也量化，前后处理需配合</td></tr><tr><td><code>coreml</code></td><td>权重量化（weight-only）</td><td>激活仍 FP16，压缩率不如真 INT8</td></tr><tr><td><code>rknn</code></td><td>芯片相关</td><td>需板端工具链配合</td></tr></tbody></table></div>
+<h3>7.4 小目标是最脆弱的环节</h3>
+<p>两个因素放大量化误差：</p>
+<ol><li><strong>激活分布长尾</strong>：少数极端值把 Δ 撑大，主体区间分辨率被压缩。</li><li><strong>响应幅值小</strong>：微小目标的置信度与回归偏移本身接近 0，台阶容易把它们抹平。</li></ol>
+<p>对微小缺陷检测，掉点通常比常规检测更明显（经验 0.5~3 mAP，低照度场景更多）。<strong>不是不能用量化，而是必须逐项验证。</strong></p>
+<p>缓解手段（按性价比排序）：</p>
+<ol><li><strong>提高校准集质量</strong>（把低照度、密集小目标按比例塞进去，比调算法有效得多）</li><li><strong>per-channel 权重量化</strong>（多数后端默认已开，确认即可）</li><li><strong>敏感层保护</strong>：检测头（P2/P3 输出）与浅层高分辨率特征层保留 FP16，只量化骨干中后段</li><li><strong>QAT 兜底</strong>：用伪量化节点让网络适应量化误差，通常能追回大部分掉点</li><li>提高输入分辨率：不解决量化问题，但能提升小目标信噪比，抵消部分损失</li></ol>
+<h3>7.5 收益与判断标准</h3>
+<p>体积与显存约降到 1/4；INT8 Tensor Core 吞吐在 T4 / A2 / Jetson Orin / Ada 上可达 FP16 的 1.5~3×。</p>
+<p><strong>是否采用只看一条</strong>：在你的真实数据分布上，关键指标是否仍在验收线内。缺陷检测里<strong>漏检率比 mAP 更该盯</strong>。</p>
+<hr>
+<h2 id="s9">8. 参数交互矩阵（硬约束，排错第一入口）</h2>
+<div class="tw"><table><thead><tr><th>组合</th><th>实际行为</th></tr></thead><tbody><tr><td><code>format=torchscript</code> + <code>opset</code> / <code>simplify</code></td><td>完全无效（不建 ONNX 图），静默</td></tr><tr><td><code>format=torchscript</code> + <code>half</code> + <code>device=cpu</code></td><td>half 被关闭，输出 FP32</td></tr><tr><td><code>format=onnx</code> + <code>half=True</code> + <code>device=cpu</code></td><td>同上，warning 提示 <code>use device=0</code></td></tr><tr><td><code>half=True</code> + <code>int8=True</code></td><td><strong>half 被静默关闭</strong>，得到 INT8 模型</td></tr><tr><td><code>dynamic=True</code> + <code>half=True</code></td><td><strong>AssertionError</strong></td></tr><tr><td><code>dynamic=True</code> + <code>format=engine</code> + <code>batch=1</code></td><td>告警，动态收益为零</td></tr><tr><td><code>int8=True</code> + <code>format=engine</code></td><td>自动 <code>dynamic=True</code></td></tr><tr><td><code>int8=True</code> 未给 <code>data</code></td><td>退默认数据集 + warning，精度不可信</td></tr><tr><td><code>int8=True</code> + <code>format=ncnn</code></td><td>无效（ncnn 只支持 FP16）</td></tr><tr><td><code>simplify=True</code> 但未装 <code>onnxslim</code></td><td>依赖检查失败，或 warning 后跳过</td></tr><tr><td><code>opset</code> 过高 + 老版 TRT</td><td>解析失败，降 opset 或升 TRT</td></tr><tr><td><code>format=coreml</code> + <code>batch&gt;1</code></td><td>断言失败（仅支持 batch=1）</td></tr></tbody></table></div>
+<hr>
+<h2 id="s10">9. 链路全景：ONNX 只管前向</h2>
+<p>部署时最容易混淆的一点：<strong>ONNX / engine 文件里只有网络前向，前后处理一概不含。</strong> 演示视频能「直接识别」，是因为那套代码已经替你写好了。</p>
+<pre><code class="lang-python">model = YOLO("best.onnx")
+results = model.predict("video.mp4")   # letterbox / 解码 / NMS / 坐标还原全在 predictor 里</code></pre>
+<div class="tw"><table><thead><tr><th>环节</th><th>谁做</th><th>自己调 ONNXRuntime 时</th></tr></thead><tbody><tr><td>letterbox（缩放 + 补边）+ 归一化</td><td>Ultralytics 或你</td><td><strong>要写</strong></td></tr><tr><td>网络前向</td><td>ONNX 文件</td><td>不用</td></tr><tr><td>解码（anchors → 框）</td><td>Ultralytics 或你</td><td><strong>要写</strong>（约 80~120 行）</td></tr><tr><td>NMS</td><td>Ultralytics 或你</td><td><strong>要写</strong>（或 <code>cv2.dnn.NMSBoxes</code>）</td></tr><tr><td>坐标还原（减 pad、除 ratio）</td><td>Ultralytics 或你</td><td><strong>要写</strong></td></tr></tbody></table></div>
+<p><strong>再强调一次：这里没有「裁剪」这一步。</strong> 需要处理的是 letterbox 与坐标还原。</p>
+<p>减少代码量的两种做法：</p>
+<ol><li><strong>导出时加 <code>nms=True</code></strong>：把 NMS 写进计算图，产物直接输出 <code>[1, 300, 6]</code> 成品框，省掉解码与 NMS 两段。</li><li><strong>保留 Ultralytics 依赖</strong>：用 <code>YOLO("x.onnx").predict()</code> 而非直接调 ORT。</li></ol>
+<p>真正必须自己写前后处理的是 <strong>C++ / 嵌入式</strong>场景（TensorRT C++、Android NCNN / TFLite），那里没有 Python 封装。</p>
+<hr>
+<h2 id="s11">10. 场景配方</h2>
+<pre><code class="lang-bash"># A. NVIDIA 服务器 / 工控机，追吞吐（最常用）
+yolo export model=best.pt format=engine imgsz=640 half=True batch=1 device=0 workspace=4
+
+# B. 通用交付 / 后续再转平台
+yolo export model=best.pt format=onnx imgsz=640 opset=12 simplify=True
+
+# C. Jetson / 边缘 GPU，INT8 + 动态批
+yolo export model=best.pt format=engine imgsz=640 int8=True data=weld.yaml split=train fraction=0.2 batch=8 device=0
+
+# D. x86 CPU 部署（无 GPU）
+yolo export model=best.pt format=openvino imgsz=640 int8=True data=weld.yaml
+
+# E. 需要变尺寸（注意：不能同时开 half）
+yolo export model=best.pt format=engine dynamic=True batch=8 imgsz=640 device=0
+
+# F. 移动端 / ARM 板
+yolo export model=best.pt format=ncnn imgsz=320 half=True
+yolo export model=best.pt format=tflite imgsz=320 int8=True data=weld.yaml</code></pre>
+<p>Python 等价写法：</p>
+<pre><code class="lang-python">from ultralytics import YOLO
+
+model = YOLO("best.pt")
+path = model.export(format="engine", imgsz=640, half=True, batch=1, device=0, workspace=4)
+print(path)</code></pre>
+<hr>
+<h2 id="s12">11. 排错速查</h2>
+<div class="tw"><table><thead><tr><th>现象 / 报错</th><th>根因</th><th>处理</th></tr></thead><tbody><tr><td><code>AssertionError: half=True not compatible with dynamic=True</code></td><td>dynamic 走 CPU 构图，FP16 需 GPU</td><td>二选一；要 FP16 就分档导出固定 shape</td></tr><tr><td>warning <code>half=True only compatible with GPU export</code></td><td><code>device</code> 是 CPU</td><td>加 <code>device=0</code></td></tr><tr><td>warning <code>half=True and int8=True are mutually exclusive</code></td><td>两个都开了</td><td>按需求留一个</td></tr><tr><td>warning <code>INT8 export requires a missing 'data' arg</code></td><td>没给校准数据</td><td>显式 <code>data=xxx.yaml</code></td></tr><tr><td><code>Unsupported ONNX opset version</code></td><td>下游 runtime 版本低</td><td>降 opset，逐档试</td></tr><tr><td><code>No Op registered for GridSample</code></td><td>结构新算子，opset 不足</td><td>升 opset 或换 runtime，<strong>不能降</strong></td></tr><tr><td>导出成功但输出全零 / 形状不符</td><td>导出 <code>imgsz</code> 与推理 <code>imgsz</code> 不一致</td><td>二者必须一致；dynamic 时查 stride 对齐</td></tr><tr><td>动态模型框大量错位</td><td>解码把 8400 写死 / 漏做坐标还原</td><td>按实际输入读 anchors 维；补 ratio_pad 反算</td></tr><tr><td>TRT 构建显存不足 / 极慢</td><td><code>workspace</code> 无上限，优化在穷举</td><td><code>workspace=4</code>（GiB）或减小 <code>imgsz</code></td></tr><tr><td>动态引擎首帧慢、显存涨</td><td>profile 给得过宽</td><td>收窄 min/opt/max，或改多档固定 shape</td></tr><tr><td>量化后掉点严重</td><td>校准集不覆盖真实工况</td><td><code>split=train</code>、提高 <code>fraction</code>、保护检测头层</td></tr><tr><td><code>simplifier failure</code> warning</td><td>onnxslim 与图结构不兼容</td><td>升级 onnxslim，或 <code>simplify=False</code> 重导</td></tr><tr><td>换了校准集精度没变</td><td>后端复用了旧校准缓存</td><td>清缓存目录后重导</td></tr></tbody></table></div>
+<hr>
+<h2 id="s13">12. 版本差异</h2>
+<h3>12.1 <code>half</code> / <code>int8</code> → <code>quantize</code></h3>
+<p>新版本统一为 <code>quantize</code>。<strong>统一的是入口，不是机制。</strong></p>
+<div class="tw"><table><thead><tr><th>取值</th><th>内部机制</th><th>需校准</th><th>精度风险</th></tr></thead><tbody><tr><td><code>16</code> / <code>"fp16"</code></td><td>权重与激活 cast 成 FP16，<strong>仍是浮点</strong></td><td>否</td><td>极低</td></tr><tr><td><code>8</code> / <code>"int8"</code></td><td>PTQ 静态量化，仿射映射到 256 台阶</td><td><strong>是</strong></td><td>中～高</td></tr><tr><td><code>"w8a16"</code></td><td>INT8 权重 + FP16 激活</td><td>是</td><td>中</td></tr><tr><td><code>"w8a32"</code></td><td>INT8 权重 + FP32 激活（动态量化）</td><td>否</td><td>中</td></tr></tbody></table></div>
+<p>后两档是布尔开关<strong>永远表达不出来</strong>的混合精度，也正是合并的真实动机：布尔只能表达「要/不要」，无法表达「A 位宽配 B 位宽」。</p>
+<p>合并的第二个动机：旧设计里 <code>half=True int8=True</code> 无法用参数本身表达，只能靠代码静默关掉 half 消解歧义——这种「写了但不生效」是隐蔽 bug 的温床。枚举在同一参数上给越界值会直接报错，语义干净。</p>
+<h3>12.2 其他差异</h3>
+<div class="tw"><table><thead><tr><th>项</th><th>变化</th></tr></thead><tbody><tr><td><code>opset</code> 默认值</td><td>8.x 早期 12 → 当前 18。跨版本复现建议写死</td></tr><tr><td><code>format</code> 支持面</td><td>RKNN、QNN、Hailo、DEEPX、Ascend、Xilinx 等 NPU 后端陆续加入，老版本不认这些字符串</td></tr><tr><td>ONNX INT8</td><td>早期 <code>export_onnx</code> 无量化分支，<code>int8=True</code> 对 <code>format=onnx</code> 不生效</td></tr></tbody></table></div>
+<hr>
+<h2 id="s14">13. 交付前自检清单</h2>
+<ol><li><strong>看日志</strong>：确认 opset、simplify、精度转换、校准张数都真实发生过，没有 warning 被忽略。</li><li><strong>验证精度</strong>：<code>yolo val model=&lt;产物&gt; data=&lt;yaml&gt;</code>，与 <code>.pt</code> 基线比 mAP50、mAP50-95、各类别 AP、召回。</li><li><strong>验证单图一致性</strong>：同图分别用 <code>.pt</code> 与产物推理，比框坐标与置信度最大偏差（FP16 应 &lt; 1e-3；INT8 允许更大，但要看排序是否变化）。</li><li><strong>测端到端延迟</strong>：只测 forward 会高估收益，前处理常是瓶颈。测完整链路，取 P50 / P95。</li><li><strong>测边界输入</strong>：极暗、过曝、空图、目标贴边、非 stride 倍数尺寸。</li><li><strong>记录参数指纹</strong>：导出命令 + ultralytics / onnx / TRT 版本 + 校准集路径与 fraction。<strong>同一个 <code>.engine</code> 换台机器可能失效</strong>，不可复现的产物等于没有产物。</li></ol>
+<hr>
+<h2 id="s15">A.0 先对齐 C 语言类型</h2>
+<div class="tw"><table style="min-width:690px"><thead><tr><th>位宽</th><th>数值体系</th><th>C 中对应类型</th><th>是否内置</th><th>关键性质</th></tr></thead><tbody><tr><td>32</td><td>IEEE 754 binary32 浮点</td><td><code>float</code></td><td>是</td><td>主流平台全部如此</td></tr><tr><td>16</td><td>IEEE 754 binary16 浮点</td><td>C23 起有 <code>_Float16</code>；此前靠扩展（ARM <code>__fp16</code>、CUDA <code>__half</code>）</td><td>否</td><td>存储 16 bit，<strong>运算仍按浮点规则</strong></td></tr><tr><td>8</td><td>定点整数（qint8）</td><td><code>int8_t</code> / <code>signed char</code>（<code>&lt;stdint.h&gt;</code>）</td><td>是</td><td>存储是整数，<strong>语义是实数</strong>，靠 scale 换算</td></tr></tbody></table></div>
+<p>两处必须修正：</p>
+<ol><li><strong>C 的 <code>float</code> 是 32 位。</strong> FP16 占 2 字节但有指数位、隐含位、舍入模式，是「浮点降位宽」，不是「浮点变整数」。</li><li><strong><code>int8_t x = 42;</code> 单独看毫无意义。</strong> 必须配 scale 才有实数语义。ONNX 里就是 <code>QuantizeLinear</code> / <code>DequantizeLinear</code> 携带的 <code>scale</code> 与 <code>zero_point</code>；卷积内部用 <code>ConvInteger</code> 做 int32 累加，再乘回 scale 做<strong>重缩放（requantization）</strong>。所以 INT8 链路不是纯整数运算，而是「整数乘加 + 定点重缩放」——「用 int 来算」在<strong>指令层面成立</strong>（IMAD / dp4a / IMMA 整数通路），在<strong>语义层面不完整</strong>。</li></ol>
+<p>「只有整数没有小数位」拆两层看：</p>
+<div class="tw"><table><thead><tr><th>层面</th><th>是否成立</th><th>说明</th></tr></thead><tbody><tr><td>存储层面</td><td><strong>成立</strong></td><td>8 bit 全部表示整数码，没有位留给小数点</td></tr><tr><td>表达层面</td><td><strong>不成立</strong></td><td>小数位存在，只是全层共享同一刻度 Δ。Δ=0.0235 时 <code>q=7</code> 代表 0.1645</td></tr></tbody></table></div>
+<p>这正是「定点」的含义：小数点位置固定、由外部参数给出；浮点的小数点藏在每个数自己的指数位里，随数值浮动。</p>
+<p>两条路径的本质差别：</p>
+<div class="tw"><table><thead><tr><th>路径</th><th>变化</th><th>类比</th><th>可逆性</th></tr></thead><tbody><tr><td>FP32 → FP16</td><td>同一套编码，指数 8→5、尾数 23→10</td><td>同一把浮动刻度尺，刻度变粗</td><td>可往返</td></tr><tr><td>FP32 → INT8</td><td>换编码：浮点 → 定点 + scale/zero_point</td><td>换一把固定刻度尺，配「每格代表多少」</td><td><strong>不可逆</strong></td></tr></tbody></table></div>
+<h2 id="s16">A.1 浮点如何表示实数</h2>
+<p><code>(-1)^s × 1.M × 2^(E-bias)</code></p>
+<div class="tw"><table style="min-width:1104px"><thead><tr><th></th><th>符号</th><th>指数</th><th>尾数</th><th>bias</th><th>最小正规数</th><th>最大值</th><th>相对精度</th></tr></thead><tbody><tr><td>FP32</td><td>1</td><td>8</td><td>23</td><td>127</td><td>1.18e-38</td><td>3.40e38</td><td>2^-23 ≈ 1.2e-7</td></tr><tr><td>FP16</td><td>1</td><td>5</td><td>10</td><td>15</td><td>6.10e-5</td><td>65504</td><td>2^-10 ≈ 9.8e-4</td></tr></tbody></table></div>
+<p>三个结论决定后续行为：</p>
+<ol><li><strong>浮点间距是相对的</strong>。FP16 在 0.018 附近相邻值相距 <code>2^-16 ≈ 1.5e-5</code>，在 1000 附近约 <code>0.5</code>。间距随数值增大而变宽——这与定点「全程恒定台阶」有本质差别。</li><li><strong>FP16 只有约 3 位十进制有效数字</strong>（10 bit 尾数 ≈ 3.01 位），FP32 约 7 位。损失是「小数点后位数变少」，不是「范围变窄」。</li><li><strong>FP16 的边界是溢出，不是精度</strong>。超出 ±65504 → <code>inf</code>；低于 6.1e-5 → subnormal 再归零。权重多在 1e-2、激活多在 [-10,10]，安全；风险点是梯度累加与 BN 方差（仅训练期存在）。</li></ol>
+<h2 id="s17">A.2 INT8 是定点，不是浮点</h2>
+<pre><code>量化：   q = clamp( round(x / Δ) + z,  qmin, qmax )
+反量化： x̂ = Δ × (q - z)</code></pre>
+<ul><li><code>Δ</code>（scale）：每台阶代表多少实数，决定分辨率</li><li><code>z</code>（zero_point）：实数 0 对应的整数码，保证 0 精确可表示（ReLU 输出大量为 0，这点关键）</li></ul>
+<p><strong>误差三个来源，严重性完全不同</strong>：</p>
+<div class="tw"><table><thead><tr><th>来源</th><th>性质</th><th>严重度</th></tr></thead><tbody><tr><td>舍入误差（≤ Δ/2）</td><td>随机、近似无偏</td><td>低，可被统计抵消</td></tr><tr><td><strong>截断（clipping）</strong></td><td><strong>有偏、不可逆</strong></td><td><strong>高，掉点主因</strong></td></tr><tr><td>分辨率不足（&lt; Δ 的差异）</td><td>不可逆</td><td>高，对小目标致命</td></tr></tbody></table></div>
+<p>校准算法（min-max / percentile / entropy-KL）本质都在平衡这两者：Δ 小则分辨率高但截断多，Δ 大则反之。TRT 默认走 entropy（KL 散度最小化），工程上 percentile 也常用。</p>
+<p>另两个必要概念：<strong>粒度</strong>（per-tensor 全层一个 Δ，误差大；per-channel 每通道一个 Δ，卷积权重基本都这么用）、<strong>校准数据</strong>（权重范围可离线统计，激活范围取决于输入，必须跑真实图片逐层记录分布）。</p>
+<h2 id="s18">A.3 一个可验算的算例</h2>
+<p>设某层激活范围 <code>[0, 6.0]</code>，非对称 INT8：<code>Δ = 6.0 / 255 = 0.0235</code></p>
+<p>微小缺陷响应 <code>x = 0.018</code>：</p>
+<pre><code>q = round(0.018 / 0.0235) = round(0.766) = 1
+x̂ = 0.0235 × 1 = 0.0235
+相对误差 = 30.6%</code></pre>
+<p>同一数值在 FP16 下：<code>ulp ≈ 1.5e-5</code>，相对误差 <strong>0.085%</strong>。<strong>差 360 倍。</strong></p>
+<p>更严重的是：<code>x=0.018</code> 与 <code>x=0.030</code> 会量化成同一个 <code>q=1</code>，量化后完全无法区分——一个是缺陷、一个不是，模型再也分不出来。这就是「总 mAP 只掉 1 点、<code>AP_small</code> 掉 8 点」的机理。</p>
+<h2 id="s19">A.4 对比总表</h2>
+<div class="tw"><table><thead><tr><th>维度</th><th>FP16</th><th>INT8</th></tr></thead><tbody><tr><td>数制</td><td>浮点（符号+指数+尾数）</td><td>定点整型（scale + zero_point）</td></tr><tr><td>台阶间距</td><td>相对，随数值增大而变宽</td><td>绝对，全程恒定 Δ</td></tr><tr><td>精度损失性质</td><td>均匀的相对损失（≈1e-3）</td><td>非均匀，取决于分布与 Δ</td></tr><tr><td>需校准</td><td>否</td><td>是（必须真实数据）</td></tr><tr><td>可逆</td><td>是（确定映射）</td><td>否（信息永久丢失）</td></tr><tr><td>典型掉点</td><td>≤0.3 mAP</td><td>0.5~3 mAP（小目标更差）</td></tr><tr><td>体积 / 显存</td><td>1/2</td><td>1/4</td></tr><tr><td>吞吐增益</td><td>1.5~3×</td><td>2~4×</td></tr><tr><td>失败模式</td><td>极端激活上溢成 inf</td><td>截断 + 分辨率不足，召回断崖</td></tr></tbody></table></div>
+<h2 id="s20">A.5 为什么微小目标对 INT8 特别敏感</h2>
+<p>三因素叠加，缺一不可：</p>
+<ol><li><strong>响应幅值小</strong>：缺陷越小，分类分数与回归偏移越接近 0，越容易被 Δ 抹平。</li><li><strong>分布长尾</strong>：少量大响应撑大 Δ，进一步压缩小响应区间的分辨率。</li><li><strong>阈值敏感</strong>：检测阈值常在 0.25~0.5，分数被量化到两三个离散值后，跨阈样本会成批翻转——表现为召回<strong>断崖</strong>，而非平滑下降。</li></ol>
+<p>所以量化后的评估必须<strong>按目标尺寸分桶</strong>看 <code>AP_small</code> 与召回，而不是只看总 mAP。</p>
+<hr>
+<h2 id="s21">一页结论</h2>
+<blockquote><p><code>format</code> 决定链路 → 链路决定 <code>opset</code>/<code>simplify</code> 是运行期参数、构建期参数还是死参数 → <code>dynamic</code> 决定输入契约是常量还是符号 → <code>half</code>/<code>int8</code> 决定数值位宽。</p></blockquote>
+<ul><li><strong><code>format</code> 定生死</strong>：先选对后端，再谈其他五个。它是选编译器，不是改后缀。</li><li><strong><code>opset</code> 管语法，<code>simplify</code> 管繁简</strong>：一个在写之前定、一个在写之后做；都只对「有 ONNX 中转」的链路有效，失效时静默。<code>opset</code> 失败会报错，<code>simplify</code> 失败不报错——后者更容易被忽略。</li><li><strong><code>dynamic</code> 是输入契约</strong>：符号只是待填位置的名称，变的是维度长度而非轴结构；<code>False</code> 更快更稳，多数固定工位场景应该关。与 <code>half</code> 天然互斥（断言，非警告）。</li><li><strong><code>half</code> 是性价比最高的加速</strong>：只要有 GPU 就可以开，导完跑一次 <code>val</code> 确认。</li><li><strong><code>int8</code> 是唯一需要「数据 + 验证」的参数</strong>：收益最大、风险也最大；微小目标必须按尺寸分桶核对漏检率。</li><li><strong>降精度不减少 FLOPs</strong>：减少的是带宽与显存，提高的是硬件吞吐上限。</li><li><strong>ONNX 只含前向</strong>：letterbox、解码、NMS、坐标还原都在封装层，自己调 ORT 时要自己写。</li></ul>
+    </div>
+  </article>
+</div>
+
+<div class="pager">
+  <div class="pager-inner">
+    <a href="../index.html#docs"><span class="dir">返回</span><span class="ttl">学习文档列表</span></a>
+    <a href="roadmap.html"><span class="dir">上一篇</span><span class="ttl">AI 算法岗冲刺路线</span></a>
+    <a href="trt-routes.html"><span class="dir">下一篇</span><span class="ttl">TensorRT 部署两条路线</span></a>
+  </div>
+</div>
+
+<footer class="foot">
+  <p>本章内容整理自本地学习文档，用于个人学习与面试复盘。</p>
+  <p>涉及工具版本与参数默认值的表述，以对应版本的官方文档为准。</p>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+
+  var heads = document.querySelectorAll('.doc h2');
+  var list = document.getElementById('toc-list');
+  heads.forEach(function (h) {
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + h.id;
+    a.innerHTML = '<span></span>' + h.textContent;
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+  var links = list.querySelectorAll('a');
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        links.forEach(function (l) { l.classList.remove('active'); });
+        var cur = list.querySelector('a[href="#' + e.target.id + '"]');
+        if (cur) cur.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  heads.forEach(function (h) { obs.observe(h); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT') return;
+  });
+})();
+</script>
+</body>
+</html>

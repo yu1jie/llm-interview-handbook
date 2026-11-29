@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TensorRT 部署两条路线 · 学习文档</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="back-link" href="../../index.html">门户</a>
+    <span class="crumb-sep">/</span>
+    <a class="back-link" href="../index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      总目录
+    </a>
+    <span class="crumb-sep">/</span>
+    <span class="topic-name">TRT 两条路线</span>
+    <span class="topic-meta">部署链路</span>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅色">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>本节目录</h4>
+    <ol id="toc-list"></ol>
+  </aside>
+
+  <article class="article">
+    <header>
+      <h1>TensorRT 部署两条路线</h1>
+      <p class="lede">Torch-TensorRT 直编与 ONNX 中转逐步拆解，说明差异究竟落在哪一环，以及业界默认走 ONNX 的五个理由。</p>
+    </header>
+
+    <div class="doc">
+<blockquote><p>姊妹文档：《YOLO导出六参数-最终版.md》。那份讲"参数怎么拨"，这份讲"为什么默认走 ONNX 中转"，以及另一条路什么时候更划算。</p></blockquote>
+<hr>
+<h2 id="s1">0. 一条主线</h2>
+<p>两条路的分歧<strong>不在优化器，在中间表示归谁所有</strong>。ONNX 把计算图从 PyTorch 里搬出来，交给一个框架无关的标准载体；Torch-TensorRT 让图继续留在 PyTorch 的世界里，只在编译那一步借用 TensorRT。</p>
+<pre><code class="lang-mermaid">flowchart LR
+    subgraph A["路线 A · Torch-TensorRT 直编"]
+        direction LR
+        a1["PyTorch 模型"] --&gt; a2["TorchScript 图&lt;br/&gt;或 torch.fx 图"] --&gt; a3["Torch-TensorRT&lt;br/&gt;libtorchtrt"] --&gt; a4["Engine 封装&lt;br/&gt;依附 libtorch"]
+    end
+    subgraph B["路线 B · ONNX 中转"]
+        direction LR
+        b1["PyTorch 模型"] --&gt; b2["ONNX 文件&lt;br/&gt;独立载体"] --&gt; b3["ONNX Parser&lt;br/&gt;TRT 官方前端"] --&gt; b4["原生 Engine&lt;br/&gt;.plan 裸序列化"]
+    end</code></pre>
+<p><strong>一句话主线</strong>：</p>
+<blockquote><p>编译质量由 TensorRT Builder 决定，两条路完全相同；<strong>可交付性、可调试性、生态广度由中间表示决定</strong>，两条路天差地别。</p></blockquote>
+<p>四个问题，两条路答案不同：</p>
+<div class="tw"><table><thead><tr><th>问题</th><th>路线 A（直编）</th><th>路线 B（ONNX 中转）</th></tr></thead><tbody><tr><td>图归谁管</td><td>PyTorch（TorchScript / fx）</td><td>ONNX 标准（protobuf）</td></tr><tr><td>产物外壳</td><td>TorchScript archive / ExportedProgram</td><td>裸 <code>ICudaEngine</code> 序列化</td></tr><tr><td>部署端要带什么</td><td>libtorch + libtorchtrt + libnvinfer</td><td>只要 TensorRT 运行时</td></tr><tr><td>不适合的算子怎么办</td><td>切子图回退 PyTorch</td><td>编译失败，自己写插件或改图</td></tr></tbody></table></div>
+<h3>0.1 八条先排掉的误解</h3>
+<p>全部属于「理解反了但不会报错」的类型：</p>
+<div class="tw"><table><thead><tr><th>#</th><th>常见说法</th><th>实际</th></tr></thead><tbody><tr><td>1</td><td>两条路产出的模型格式不同</td><td>产物都是 TensorRT Engine，<strong>差别在外壳</strong>：一个是 TorchScript archive（内含 engine blob），一个是裸 <code>IHostMemory</code> 序列化</td></tr><tr><td>2</td><td>Torch-TensorRT 内部也先转 ONNX</td><td>不经过。它直接读 TorchScript IR 或 <code>torch.fx</code> 图，调 TRT 的 <code>INetworkDefinition</code> 建网，与 ONNX Parser 是两条独立的翻译通道</td></tr><tr><td>3</td><td>直编一定更快 / 一定更慢</td><td>同一张图的层融合与 tactic 选择结果基本一致，端到端差异通常个位数百分比，方向不固定。<strong>速度不是选型依据</strong></td></tr><tr><td>4</td><td>ONNX 会损失精度</td><td>导出只可能<strong>引入</strong>误差（cast、常量折叠、算子语义边界），不提升精度。反过来也不成立：不是"ONNX 更准"</td></tr><tr><td>5</td><td>直编产物能拷到别的机器</td><td>两条路都绑 GPU 架构 + TRT 版本；路线 A 还多绑 PyTorch 与 torch-tensorrt 版本</td></tr><tr><td>6</td><td>走 ONNX 是因为 TRT 只支持 ONNX</td><td>TRT 只吃自己的 network 定义。ONNX Parser 和 Torch-TensorRT 都只是"翻译器"，谁也不比谁更"原生"</td></tr><tr><td>7</td><td><code>.plan</code> / <code>.engine</code> / <code>.trt</code> 是三种格式</td><td>同一个东西的不同后缀。TRT 不规定扩展名，<code>.plan</code> 是官方 samples 的习惯用法</td></tr><tr><td>8</td><td>直编产物可以直接 <code>trtexec --loadEngine</code></td><td>不能。<code>trtexec</code> 期望的是裸 engine 二进制，TorchScript archive 是 zip 容器，格式层就对不上</td></tr></tbody></table></div>
+<h3>0.2 术语对齐</h3>
+<p>先把这个领域最容易被口头混淆的六个名字钉死：</p>
+<div class="tw"><table><thead><tr><th>叫法</th><th>实际指</th><th>性质</th></tr></thead><tbody><tr><td>TensorRT Engine</td><td>序列化的 <code>ICudaEngine</code></td><td>官方术语，唯一准确的叫法</td></tr><tr><td><code>.plan</code> / <code>.engine</code> / <code>.trt</code></td><td>上一行的文件后缀</td><td>三种写法同一个东西</td></tr><tr><td>"TRT 模型"</td><td>口语，指 Engine</td><td>非正式，写文档时不用</td></tr><tr><td>TorchScript archive</td><td><code>.torchscript</code> / <code>.trt</code> 文件，zip 内含 code + engine</td><td>路线 A 的交付物外壳</td></tr><tr><td>ExportedProgram（<code>.ep</code>）</td><td>Dynamo 路径的产物，目录形式</td><td>路线 A 的新前端产物</td></tr><tr><td>engine cache（直编）</td><td>按 subgraph 分片缓存的已编译引擎</td><td><strong>内部缓存，不是交付格式</strong></td></tr></tbody></table></div>
+<p>最后一行值得展开：Torch-TensorRT 的 <code>enable_engine_cache</code> 确实会往磁盘写 engine 文件，但那是"避免重复编译"的内部缓存——按子图分片、缺 I/O binding 元信息、需要 torch-tensorrt 运行时按名字重新绑定，无法单独当模型加载。很多人在这里误以为"直编也有 .plan 交付物"。</p>
+<hr>
+<h2 id="s2">1. 两条路径逐步拆解</h2>
+<h3>1.1 路线 A：Torch-TensorRT 直编</h3>
+<p>五个阶段：</p>
+<div class="tw"><table><thead><tr><th>阶段</th><th>动作</th><th>产物</th></tr></thead><tbody><tr><td>① 冻结计算图</td><td><code>torch.jit.trace</code> / <code>torch.jit.script</code>，或 Dynamo 直接产 <code>torch.fx.GraphModule</code></td><td>TorchScript IR / fx 图</td></tr><tr><td>② 算子翻译</td><td>按覆盖表把 aten op 映射成 TRT layer</td><td>TRT network 片段</td></tr><tr><td>③ 子图切分</td><td>覆盖不了的算子连成的子图被切出来，留给 PyTorch</td><td>partitioning 结果</td></tr><tr><td>④ 编译</td><td>能翻译的部分交给 TRT Builder（层融合 + tactic + 精度）</td><td>若干 sub-engine</td></tr><tr><td>⑤ 封装</td><td>把 sub-engine 与 PyTorch 子图拼回一个 module</td><td>TorchScript module / ExportedProgram</td></tr></tbody></table></div>
+<p><strong>对外接口始终是 <code>module(x) → tensor</code>。</strong> 调用方感觉不到 TensorRT 存在，这是它最大的工程价值，也是它最大的部署负担——那个"感觉不到"是靠 libtorch 撑着。</p>
+<p>两个前端，别混：</p>
+<div class="tw"><table><thead><tr><th>前端</th><th>触发方式</th><th>图来源</th><th>产物</th></tr></thead><tbody><tr><td>TorchScript（经典）</td><td><code>torch_tensorrt.compile(mod, ir="ts", inputs=[...])</code></td><td>TorchScript IR</td><td><code>.torchscript</code></td></tr><tr><td>Dynamo / FX（新）</td><td><code>torch.compile(mod, backend="tensorrt")</code> 或 <code>ir="dynamo"</code></td><td><code>torch.fx</code> + ExportedProgram</td><td><code>.ep</code> 目录</td></tr></tbody></table></div>
+<p>写"Torch-TensorRT 必须先转 TorchScript"是不准确的——Dynamo 前端全程不碰 TorchScript。</p>
+<h3>1.2 路线 B：ONNX 中转</h3>
+<p>五个阶段：</p>
+<div class="tw"><table><thead><tr><th>阶段</th><th>动作</th><th>产物</th></tr></thead><tbody><tr><td>① 图遍历</td><td><code>torch.onnx.export</code> 按 <strong>tracing</strong> 记录样例输入走过的路径</td><td>中间节点序列</td></tr><tr><td>② 节点生成</td><td>按 opset 规范写出每个 <code>op_type</code></td><td><code>.onnx</code></td></tr><tr><td>③ 图化简</td><td><code>onnxslim</code> 常量折叠 + 冗余消除（可选）</td><td>精简 <code>.onnx</code></td></tr><tr><td>④ 解析</td><td><code>nvonnxparser</code> 读 protobuf，转成 TRT layer</td><td>TRT network</td></tr><tr><td>⑤ 编译 + 序列化</td><td>TRT Builder 编译，<code>IHostMemory</code> 落盘</td><td><code>.plan</code></td></tr></tbody></table></div>
+<p><strong>对外接口是 binding + buffer</strong>：<code>context-&gt;setTensorAddress(name, ptr)</code> → <code>enqueueV3(stream)</code>。没有 Python，没有 torch。</p>
+<p>也是 ultralytics <code>format="engine"</code> 的实际路径：<code>export_engine</code> 在模型还不是 ONNX 时会先调 <code>export_onnx</code>，所以<strong>任何 <code>format=engine</code> 的导出都经过 ONNX</strong>（第 2.3 节的三条链路分类里，<code>engine</code> 属"ONNX 中转"，<code>opset</code> / <code>simplify</code> 都在构建期生效）。</p>
+<h3>1.3 差异落在哪一环</h3>
+<div class="tw"><table><thead><tr><th>环节</th><th>路线 A</th><th>路线 B</th><th>谁更省事</th></tr></thead><tbody><tr><td>图的来源</td><td>TorchScript IR / fx.Graph</td><td>ONNX protobuf</td><td>—</td></tr><tr><td>算子覆盖面</td><td>aten 常用算子子集（Conv / Norm / 激活 / Reshape / Slice / Concat / Reduce …）</td><td>ONNX 算子表，数百个</td><td>B 更宽</td></tr><tr><td>遇到不支持的算子</td><td>切子图，回退 PyTorch 执行</td><td>编译失败或写插件</td><td><strong>A 更能"跑起来"</strong></td></tr><tr><td>图的可读性</td><td>需要专门工具 dump</td><td>Netron 直接看</td><td>B 明显好</td></tr><tr><td>图的后期改造</td><td>fx 改图后要整链重编，且绑定 torch 版本</td><td>graphsurgeon 直接改 protobuf</td><td>B 明显好</td></tr><tr><td>逐层数值比对</td><td>无等价工具，只能整模块对 torch 输出</td><td>polygraphy 逐层 diff</td><td><strong>B 明显好</strong></td></tr><tr><td>编译期</td><td>主要花在 tactic 选择</td><td>主要花在 tactic 选择</td><td>相同</td></tr></tbody></table></div>
+<p>最后一行要强调：<strong>编译耗时的主体是 tactic 穷举，与前端无关。</strong> 说"直编编译更快"通常是错觉，快的是省掉了导出与解析那一两秒。</p>
+<hr>
+<h2 id="s3">2. 为什么业界默认走 ONNX</h2>
+<p>先给结论：<strong>不是因为编译质量更好，而是因为它把"模型"从"PyTorch 运行时"里剥离了出来。</strong> 这一剥离同时解决五件事。</p>
+<h3>2.1 交付物必须能脱离训练框架</h3>
+<p>生产侧三种典型场景，全都装不下 PyTorch：</p>
+<div class="tw"><table><thead><tr><th>场景</th><th>约束</th></tr></thead><tbody><tr><td>C++ 推理服务</td><td>拖 libtorch 意味着解压后 GB 级依赖，还要匹配 CUDA 版本</td></tr><tr><td>嵌入式 / 工控机</td><td>存储与内存预算按百 MB 算，没有 Python 解释器</td></tr><tr><td>客户现场交付</td><td>客户只愿意装 NVIDIA 官方运行时，不接受你的训练环境</td></tr></tbody></table></div>
+<p>裸 <code>.plan</code> 只依赖 <code>libnvinfer</code> + CUDA runtime。这是硬指标，不是偏好。</p>
+<p>版本耦合的差别也要看清：</p>
+<div class="tw"><table><thead><tr><th></th><th>需要对齐的版本</th></tr></thead><tbody><tr><td>路线 B</td><td>opset ↔ TensorRT 版本；CUDA ↔ TRT</td></tr><tr><td>路线 A</td><td>PyTorch ↔ torch-tensorrt ↔ TensorRT ↔ CUDA，<strong>四元组</strong></td></tr></tbody></table></div>
+<p>升级其中一个，路线 A 往往要重编整条链，路线 B 只需重导。跨年度维护的项目里，这一条的成本是压倒性的。</p>
+<h3>2.2 一次导出，多后端消费</h3>
+<p>ONNX 是 LF AI &amp; Data 基金会下的开放标准（2017 年由微软与 Facebook 发起），不绑定任何框架。它的价值不在"某条路径的中转"，而在<strong>它是个分发枢纽</strong>：</p>
+<pre><code class="lang-mermaid">flowchart LR
+    PT["PyTorch 训练"] --&gt; ONNX["ONNX 文件&lt;br/&gt;开放标准 · opset 版本化"]
+    ONNX --&gt; T1["TensorRT&lt;br/&gt;NVIDIA GPU"]
+    ONNX --&gt; T2["ONNX Runtime&lt;br/&gt;CPU / 多执行提供器"]
+    ONNX --&gt; T3["OpenVINO&lt;br/&gt;Intel CPU / iGPU"]
+    ONNX --&gt; T4["TFLite / NCNN / TVM&lt;br/&gt;移动端 / 嵌入式"]</code></pre>
+<p>产线选型经常是"这台服务器用 A10，工控机只能用核显，边缘盒子是 Jetson"。如果是 ONNX 路线，一个 <code>.onnx</code> 分发到三套后端，前后处理逻辑只需维护一份；路线 A 在非 NVIDIA 硬件上没有对应物，等于换一套技术栈重做。</p>
+<h3>2.3 图可见、可手术</h3>
+<p>ONNX 是 protobuf 描述的显式 DAG，每个节点、每个 initializer 都能读写。围绕它长出了一整套工具：</p>
+<div class="tw"><table><thead><tr><th>工具</th><th>能做什么</th><th>直编有对应物吗</th></tr></thead><tbody><tr><td>Netron</td><td>逐层看结构、shape、属性</td><td>无（IR 不可读）</td></tr><tr><td>onnxslim / onnxsim</td><td>常量折叠、冗余消除</td><td>无等价环节</td></tr><tr><td>onnx-graphsurgeon</td><td>删节点、改属性、插 plugin、改 dynamic shape</td><td>fx 可改，但改完要整链重编</td></tr><tr><td>polygraphy</td><td>逐层数值比对、改图、跑 TRT</td><td><strong>无</strong></td></tr></tbody></table></div>
+<p>YOLO 类的实际工作全落在这一层：把 anchor decode 从图里摘出去、把 NMS 换成一个 TRT 插件、把动态 batch 改成固定 batch 后再导出、给某个不支持的分支插个 plugin。这些操作在 TorchScript archive 里没有下手的地方。</p>
+<h3>2.4 精度问题能定位到层</h3>
+<p>这条在量化调优时价值最大：</p>
+<pre><code class="lang-bash">polygraphy run best.onnx --trt --onnxrt --validate</code></pre>
+<p>它把同一份 ONNX 分别用 ONNX Runtime 和 TensorRT 跑，逐层比对输出，直接告诉你<strong>第一个开始发散的层是哪一层、偏差多少</strong>。</p>
+<p>路线 A 出精度问题时，手里只有一个 <code>module(x)</code>，只能和原始 PyTorch 输出对总量。误差一旦出现，"是切分点选错了""是某个子图量化炸了""是 fallback 子图和 TRT 子图的边界数值不一致"——全靠猜。</p>
+<h3>2.5 跨团队契约与官方工具链</h3>
+<ul><li><strong>协作层面</strong>：算法团队交 <code>.onnx</code>，部署团队拿 artifact 干活，接口就是文件。路线 A 要求两边在同一 PyTorch / torch-tensorrt 版本矩阵里，跨团队、跨公司基本谈不成。</li><li><strong>工具链层面</strong>：<code>trtexec</code>、官方 samples、文档示例、论坛回答，默认入口全是 ONNX。ONNX Parser 是 TRT 的一等公民，新算子支持最积极。</li></ul>
+<p>顺着这条线看第 8 节就明白了：<strong>你现在要做的 trtexec benchmark，只有路线 B 支持。</strong></p>
+<hr>
+<h2 id="s4">3. ONNX 路线的真实代价</h2>
+<p>不能只说好处。这条路的坑集中在<strong>导出阶段</strong>——比编译阶段难查得多。</p>
+<h3>3.1 四类导出问题</h3>
+<div class="tw"><table><thead><tr><th>问题</th><th>表现</th><th>处理</th></tr></thead><tbody><tr><td>opset 高低都不对</td><td>太低缺算子（<code>GridSample</code> 需 16+），太高老解析器不认（<code>Split-13</code>）</td><td>从默认值往下逐档试</td></tr><tr><td>dynamic axes 名字错位</td><td>TRT profile 报 binding 形状不匹配</td><td>导出端与推理端用同一套维度名</td></tr><tr><td>带 Python 逻辑的后处理</td><td>anchor decode / NMS 导出成碎算子，或直接失败</td><td><code>nms=True</code> 把 NMS 写进图，或把后处理移到图外</td></tr><tr><td><strong>tracing 把控制流烧成常量</strong></td><td><code>if x.sum() &gt; 0:</code> 只保留样例输入走的那一支</td><td>多组输入比对；或改用 <code>script</code> 模式导出</td></tr></tbody></table></div>
+<p>最后一条最阴：导出成功、单图测试正常、换一批数据就错，且不报任何错。机理与排查见姊妹文档 3.6 节。</p>
+<h3>3.2 精度漂移要分两段定位</h3>
+<pre><code>torch ──①导出──► onnx ──②解析+编译──► engine
+          ↑                    ↑
+       引入的第一段误差      引入的第二段误差</code></pre>
+<p>两段误差来源完全不同（①是算子语义与 cast，②是层融合与精度转换），但最终只表现为"engine 输出和 pt 对不上"。得用两次比对把责任分开：先 <code>onnxruntime</code> 跑 onnx 与 torch 比，再 <code>polygraphy</code> 比 onnx 与 engine。</p>
+<h3>3.3 算子不支持时没有退路</h3>
+<p>路线 B 遇到 TRT 没实现的算子，只有三条路：改网络结构、写 <code>IPluginV2DynamicExt</code> 插件、换后端。<strong>没有"先跳过这一层"这种选项</strong>，整个引擎编不出来。</p>
+<p>路线 A 在这里有兜底（切子图回退 PyTorch），这是它唯一无法被替代的能力。</p>
+<h3>3.4 中间产物要纳入版本管理</h3>
+<p><code>.pt</code> → <code>.onnx</code> → <code>.plan</code> 三段产物，加上导出脚本、opset 取值、<code>simplify</code> 开关，任何一个变了都要能复现。工程上必须记录"参数指纹"，否则同一份代码换个 ultralytics 版本就导出不同的图。</p>
+<hr>
+<h2 id="s5">4. Torch-TensorRT 的真实优势</h2>
+<p>它的卖点不是"更快"，是"<strong>动手成本更低</strong>"。</p>
+<h3>4.1 零导出工程</h3>
+<p>不用管 opset、不用管 dynamic axes 命名、不用处理 symbolic 注册缺失。模型里写了什么就编什么：</p>
+<pre><code class="lang-python">import torch, torch_tensorrt
+
+ep = torch.export.export(model, (example_input,))
+trt_gm = torch_tensorrt.dynamo.compile(ep, inputs=[example_input], enabled_precisions={torch.float16})
+trt_gm(example_input)   # 返回 torch.Tensor</code></pre>
+<p>对还在改网络结构的研究阶段，这个差别很实在：每改一次结构就重跑一遍导出脚本、修一遍算子报错，是真实的日成本。</p>
+<h3>4.2 子图切分 + PyTorch fallback（核心能力）</h3>
+<p>这是路线 A 唯一不可替代的东西。遇到 TRT 覆盖不了的算子，它不会失败，而是把那几个算子连成的子图切出来，运行时交给 PyTorch eager 执行，其余部分照常走 TRT。</p>
+<p>代价要看清楚：<strong>fallback 子图跑的是 PyTorch eager，可能比整图 TRT 慢一个量级。</strong> 所以"能跑起来"不等于"跑得快"。必须确认切分结果：</p>
+<pre><code class="lang-python">torch_tensorrt.dynamo.set_log_level("debug")   # 打印 subgraph 切分与每个 engine 的输入输出</code></pre>
+<p>日志里 <code>TRTEngine</code> 与 <code>Torch</code> 交替出现，说明发生了 fallback。子图切得碎（十几个 engine 交替）时，性能往往还不如老老实实跑 PyTorch。<strong>这是路线 A 最常见的"表面成功"</strong>。</p>
+<h3>4.3 研究期迭代速度</h3>
+<p>一行 <code>torch.compile(model, backend="tensorrt")</code> 就能拿到加速比。做消融实验、比较两个 backbone 的部署性能时，这个效率优势是真的。</p>
+<h3>4.4 前后处理不拆散</h3>
+<p>letterbox、解码、NMS 如果都是 torch 实现，可以整块编译（能翻的翻，翻不了的 fallback）。路线 B 必须手工把这些逻辑从图里摘掉，再在部署端用 C++ / numpy 重写一遍。</p>
+<p>对原型验证有用；对生产交付反而是负担——因为最终还是要在 C++ 里重写一遍前后处理。</p>
+<h3>4.5 它的劣势汇总</h3>
+<div class="tw"><table><thead><tr><th>劣势</th><th>具体后果</th></tr></thead><tbody><tr><td>四元组版本耦合</td><td>PyTorch / torch-tensorrt / TRT / CUDA 必须匹配，升级成本高</td></tr><tr><td>产物不能脱离 libtorch</td><td>部署镜像体积、加载时间、依赖管理全面变差</td></tr><tr><td>不能 trtexec</td><td>无法用官方工具做 benchmark、无法用 <code>--dumpLayerInfo</code> 看层信息</td></tr><tr><td>生态工具缺位</td><td>没有 Netron、没有 polygraphy，排查靠日志</td></tr><tr><td>fallback 静默发生</td><td>以为在跑 TRT，实际一半层在跑 eager，性能不可预测</td></tr></tbody></table></div>
+<p>第三条的机理值得写清：<code>ts_module.save()</code> 产出的是 TorchScript archive，本质是 zip（含序列化代码 + <code>tensorrt_engine</code> blob + 元信息）。<code>trtexec --loadEngine</code> 读文件头时期望 TRT 自己的序列化格式标识，拿到 zip 直接失败。而 <code>enable_engine_cache</code> 里那些分片 engine 虽然是裸序列化，但缺 I/O binding 的 shape 元信息、且一片只对应一个子图，同样不是可独立加载的模型。</p>
+<h3>4.6 选型判据</h3>
+<pre><code class="lang-mermaid">flowchart TD
+    Q1{"产物要交给部署团队 /&lt;br/&gt;要跑 trtexec / 要多硬件后端？"}
+    Q1 --&gt;|是| R1["路线 B · ONNX 中转"]
+    Q1 --&gt;|否| Q2{"模型含大量 Python 后处理&lt;br/&gt;或数据依赖的控制流？"}
+    Q2 --&gt;|是| Q3{"只是验证加速比，&lt;br/&gt;不要求交付？"}
+    Q2 --&gt;|否| R1
+    Q3 --&gt;|是| R2["路线 A · 直编"]
+    Q3 --&gt;|否| R1</code></pre>
+<p>一句话记法：<strong>研究期求快用直编，交付期求生用 ONNX。</strong></p>
+<hr>
+<h2 id="s6">5. 对比矩阵</h2>
+<div class="tw"><table><thead><tr><th>维度</th><th>路线 A · Torch-TensorRT</th><th>路线 B · ONNX-TensorRT</th></tr></thead><tbody><tr><td>图格式</td><td>TorchScript IR / torch.fx</td><td>ONNX protobuf</td></tr><tr><td>中间文件</td><td>无独立中间件</td><td><code>.onnx</code> 独立可交付</td></tr><tr><td>编译入口</td><td><code>libtorchtrt</code> → <code>INetworkDefinition</code></td><td><code>nvonnxparser</code> → <code>INetworkDefinition</code></td></tr><tr><td>产物</td><td>TorchScript archive / <code>.ep</code></td><td>裸 <code>.plan</code></td></tr><tr><td>部署依赖</td><td>libtorch + libtorchtrt + libnvinfer</td><td>libnvinfer</td></tr><tr><td>推理接口</td><td><code>module(x) → tensor</code></td><td>binding + <code>enqueueV3</code></td></tr><tr><td>trtexec 压测</td><td>不支持</td><td>原生支持</td></tr><tr><td>不支持算子</td><td>子图切分 + PyTorch fallback</td><td>编译失败 → 插件 / 改结构</td></tr><tr><td>精度排查</td><td>只能整体对比</td><td>polygraphy 逐层定位</td></tr><tr><td>图可视化</td><td>需专门 dump</td><td>Netron</td></tr><tr><td>图后期改造</td><td>需 fx 改图并整链重编</td><td>graphsurgeon 直接改</td></tr><tr><td>多硬件后端</td><td>无</td><td>ORT / OpenVINO / TFLite / NCNN / TVM</td></tr><tr><td>版本耦合</td><td>四元组</td><td>opset ↔ TRT ↔ CUDA</td></tr><tr><td>编译耗时</td><td>主要 tactic 选择</td><td>主要 tactic 选择（+ 导出数秒）</td></tr><tr><td>适用阶段</td><td>研究期验证、原型</td><td>生产交付、benchmark</td></tr></tbody></table></div>
+<hr>
+<h2 id="s7">6. 共同约束：容易被误当成"差异"的部分</h2>
+<p>这几条两条路一样，但常被混进选型讨论里：</p>
+<div class="tw"><table><thead><tr><th>约束</th><th>说明</th></tr></thead><tbody><tr><td>Engine 与硬件绑定</td><td>绑 GPU 架构（SM major.minor）+ TRT 版本 + CUDA 大版本，换卡必须重编</td></tr><tr><td>一个例外</td><td>TRT 8.6+ 的 hardware compatibility（<code>--hardwareCompatibilityLevel</code>）允许在同 major SM 家族内跨 minor 复用，代价是禁用该架构特有指令，性能略降</td></tr><tr><td>INT8 都要校准</td><td>都走 TRT 熵校准（<code>IInt8EntropyCalibrator2</code>）；直编侧用 <code>torch_tensorrt.ptq</code> + DataLoader 喂数据，本质是同一套</td></tr><tr><td>层融合能力相同</td><td>同一个 Builder，同样的 <code>Conv+BN+ReLU</code> 融合、同样的 kernel 自动调优</td></tr><tr><td>都是离线编译</td><td>运行期只做 <code>deserialize</code> + <code>enqueue</code>，不在线编译</td></tr><tr><td>编译耗时可缓存</td><td>tactic 选择结果可由 timing cache 复用，跨机器（同架构）有效</td></tr></tbody></table></div>
+<p>所以"换个路线能不能更快"这个问题，多数情况答案是<strong>不能</strong>。真正影响延迟的是精度选择、输入尺寸、batch、tactic cache，以及有没有发生 fallback / 未融合。</p>
+<hr>
+<h2 id="s8">7. 落到 YOLOv8 + 自定义模块的验证清单</h2>
+<p>你的场景（weld-env + trtexec bench + 未来可能要交付产线 C++）该走路线 B，没有争议。需要额外验证的是<strong>自定义模块导出后的形态</strong>——<code>SPDConv</code>、<code>LWGA</code>、<code>C2f_LWGA</code> 都是 <code>nn.Module</code> 拼装，导出不会失败，但会退化成基础算子组合，TRT 能不能融合回去是另一回事。</p>
+<p>六步验证，按顺序做：</p>
+<p><strong>① 确认链路真的走了 ONNX</strong></p>
+<p>看日志有没有 <code>starting export with onnx ... opset N</code>。没有这一行就说明走的是别的前端。</p>
+<p><strong>② 看导出后的算子构成</strong></p>
+<pre><code class="lang-python">import collections, onnx
+m = onnx.load("best.onnx")
+print(collections.Counter(n.op_type for n in m.graph.node).most_common())</code></pre>
+<p>预期形态：</p>
+<div class="tw"><table><thead><tr><th>模块</th><th>期望落到的算子</th><th>风险</th></tr></thead><tbody><tr><td><code>SPDConv</code>（space-to-depth + conv）</td><td><code>Slice</code> / <code>Concat</code> / <code>Conv</code></td><td>无，标准算子</td></tr><tr><td><code>C2f</code> 系列</td><td><code>Split</code> / <code>Concat</code> / <code>Conv</code> / <code>Sigmoid</code> / <code>Mul</code></td><td>无</td></tr><tr><td><code>LWGA</code> 若用 <code>einsum</code></td><td>展开成 <code>Transpose</code> + <code>MatMul</code> 组合</td><td><strong>不报错，但难融合，性能打折</strong></td></tr><tr><td>任何数据依赖的 <code>if</code></td><td>只剩一个分支</td><td><strong>不报错，静默错误</strong></td></tr></tbody></table></div>
+<p><strong>③ 查有没有非标准 domain</strong></p>
+<pre><code class="lang-python">print({n.domain for n in m.graph.node if n.domain not in ("", "ai.onnx")})</code></pre>
+<p>非空就说明落到了私有算子（<code>com.microsoft</code> 之类），TRT 侧大概率要插件。</p>
+<p><strong>④ 逐层比对，确认导出与编译都没引入偏差</strong></p>
+<pre><code class="lang-bash">polygraphy run best.onnx --trt --onnxrt --validate</code></pre>
+<p><code>--validate</code> 出第一个发散层就停，直接给层名。</p>
+<p><strong>⑤ 看 TRT 到底融合了多少</strong></p>
+<pre><code class="lang-bash">trtexec --onnx=best.onnx --fp16 --dumpLayerInfo --profilingVerbosity=detailed</code></pre>
+<p>盯两件事：layer 总数与每层耗时。<strong>如果出现大量耗时极短的层（微秒级、成片出现）</strong>，说明这些算子没被融合，退化成了逐层小 kernel。经验判据：TRT layer 数明显多于 ONNX 节点数、且存在成片的低耗时层，就要怀疑融合失败；融合良好的检测网络里，卷积应占绝对多数耗时。</p>
+<p><strong>⑥ 按精度档分别验小目标</strong></p>
+<p>FP16 与 INT8 各跑一次 <code>yolo val</code>，重点看 <code>AP_small</code> 与召回，别只看总 mAP。机理见姊妹文档 7.4 与附录 A.5。</p>
+<hr>
+<h2 id="s9">8. 排错速查</h2>
+<div class="tw"><table><thead><tr><th>现象 / 报错</th><th>可能根因</th><th>处理</th></tr></thead><tbody><tr><td><code>trtexec --loadEngine</code> 报格式错</td><td>文件是 TorchScript archive，不是裸 engine</td><td>只能走路线 B 重导</td></tr><tr><td>直编后速度反而比 PyTorch 慢</td><td>发生子图 fallback，且切得很碎</td><td>开 debug 日志看切分；换标准算子重试</td></tr><tr><td>直编产物换机器加载失败</td><td>libtorch / torch-tensorrt 版本不一致</td><td>版本钉死，或改用路线 B 交付</td></tr><tr><td><code>No importer registered for op: X</code></td><td>TRT 未实现该 ONNX 算子</td><td>改结构 / 写插件 / 升 TRT 版本</td></tr><tr><td>导出成功但换数据就错</td><td>tracing 把 <code>if</code> 烧成常量</td><td>多组输入比对；改 <code>script</code> 导出</td></tr><tr><td>动态引擎 shape 不匹配</td><td>dynamic axes 名字与推理端不一致</td><td>两端统一维度名，对齐 profile</td></tr><tr><td><code>polygraphy</code> 报某层开始发散</td><td>该层语义边界不一致或精度不足</td><td>该层单独用 FP32（<code>--precisionConstraints</code>）</td></tr><tr><td>层数远多于 ONNX 节点数</td><td>算子未融合，退化成逐层 kernel</td><td>换等价标准算子结构，或接受性能损失</td></tr><tr><td>trtexec 与 torch 基准对不上</td><td>一个含前后处理、一个只含前向</td><td>统一计时口径，只用 forward 对比</td></tr></tbody></table></div>
+<hr>
+<h2 id="s10">9. 一页结论</h2>
+<blockquote><p>两条路终点都是 TensorRT Engine；分歧只在中间表示——一条让图留在 PyTorch，一条把图搬进 ONNX。</p></blockquote>
+<ul><li><strong>编译质量不由路线决定</strong>。同一个 Builder、同一套层融合与 tactic 选择，速度差异通常个位数百分比，方向不固定。拿"哪个更快"做选型依据是错的。</li><li><strong>ONNX 的核心价值是解耦</strong>，具体是四件事：产物脱离训练框架、一次导出喂多后端、图可读可改、精度误差可定位到层。这四件都是工程属性，不是性能属性。</li><li><strong>直编的核心价值是兜底</strong>。子图切分 + PyTorch fallback 让它面对不支持算子时不会失败。代价是版本四元组耦合、必须带 libtorch、不能 trtexec、生态工具缺位。</li><li><strong>直编最常见的陷阱是静默 fallback</strong>：以为整图在跑 TRT，实际一半层跑 eager。任何直编结果都要先看切分日志再谈加速比。</li><li><strong>ONNX 最常见的陷阱在导出阶段</strong>，不在编译阶段：opset、dynamic axes、tracing 烧控制流。其中"<code>if</code> 被烧成常量"不报错，只能靠多组输入发现。</li><li><strong>选型一句话</strong>：要交付、要压测、要多硬件 → ONNX；要快速验证、模型里有大量 Python 逻辑 → 直编；研究期求快，交付期求生。</li><li><strong>两条路共有的硬约束</strong>：engine 绑 GPU 架构 + TRT 版本，换卡重编；INT8 都要真实数据校准。这两条跟选哪条路无关。</li></ul>
+    </div>
+  </article>
+</div>
+
+<div class="pager">
+  <div class="pager-inner">
+    <a href="../index.html#docs"><span class="dir">返回</span><span class="ttl">学习文档列表</span></a>
+    <a href="yolo-export.html"><span class="dir">上一篇</span><span class="ttl">YOLO 导出六参数</span></a>
+    <a href="trt-bench.html"><span class="dir">下一篇</span><span class="ttl">TensorRT 基准测试</span></a>
+  </div>
+</div>
+
+<footer class="foot">
+  <p>本章内容整理自本地学习文档，用于个人学习与面试复盘。</p>
+  <p>涉及工具版本与参数默认值的表述，以对应版本的官方文档为准。</p>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+
+  var heads = document.querySelectorAll('.doc h2');
+  var list = document.getElementById('toc-list');
+  heads.forEach(function (h) {
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + h.id;
+    a.innerHTML = '<span></span>' + h.textContent;
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+  var links = list.querySelectorAll('a');
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        links.forEach(function (l) { l.classList.remove('active'); });
+        var cur = list.querySelector('a[href="#' + e.target.id + '"]');
+        if (cur) cur.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  heads.forEach(function (h) { obs.observe(h); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT') return;
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LangChain 框架面试题 12 问 · 自答版</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="back-link" href="../index.html">门户</a>
+    <span class="crumb-sep">/</span>
+    <a class="back-link" href="index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      返回目录
+    </a>
+    <span class="crumb-sep">/</span>
+    <span class="topic-name">LangChain 框架面试题</span>
+    <span class="topic-meta">12 题</span>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅色">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>题目目录</h4>
+    <ol id="toc-list"></ol>
+  </aside>
+
+  <article class="article">
+    <header>
+      <h1>LangChain 框架面试题 · 12 问</h1>
+      <p class="lede">考框架的题，回答时一定要带上"为什么后来改了"——LangChain 的演进史本身就是最好的答案。</p>
+    </header>
+
+    <section class="qa" id="q1">
+      <div class="qa-head"><span class="qnum">1</span><h2>你了解过哪些 AI Agent 开发框架？</h2></div>
+      <div class="answer">
+        <p>按定位分四类：</p>
+        <ul>
+          <li><strong>通用编排</strong>：LangChain、LlamaIndex、Haystack。</li>
+          <li><strong>图 / 状态机编排</strong>：LangGraph，适合有循环、分支、中断恢复的场景。</li>
+          <li><strong>多 Agent 协作</strong>：AutoGen、CrewAI、MetaGPT、Agents SDK / Swarm。</li>
+          <li><strong>轻量 SDK 与自研 Harness</strong>：直接用官方 SDK 写循环，控制力最强。</li>
+        </ul>
+        <p><strong>选型维度：</strong>控制流复杂度、是否需要持久化与人机协同、可观测性、团队熟悉度、升级风险。</p>
+        <p><strong>值得说出的趋势：</strong>行业正在从"厚抽象的链式框架"转向"显式状态机 + 轻量 SDK"，因为排障时能看到真实消息序列太重要了。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q2">
+      <div class="qa-head"><span class="qnum">2</span><h2>如何理解 LangChain 中的 Chain？</h2></div>
+      <div class="answer">
+        <p><strong>Chain 是可组合的处理管道</strong>：把 Prompt、Model、Parser、Retriever、Tool 按顺序串起来，对外暴露统一的调用接口。</p>
+        <p><strong>LCEL 的做法</strong>：用 <code>|</code> 组合，得到的就是一个 Runnable，天然支持 <code>invoke / batch / stream / ainvoke</code>，还自动继承重试、回退、并行、回调追踪等能力。</p>
+        <p><strong>它的局限也在这里</strong>：数据单向流动，表达不了分支、循环、共享状态。而真实 Agent 恰恰是循环的——这正是后来 LangGraph 出现的原因。面试时点出这条演化逻辑，比背 API 更能说明你理解框架。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q3">
+      <div class="qa-head"><span class="qnum">3</span><h2>LangChain 的底层架构与实现原理是什么？</h2></div>
+      <div class="answer">
+        <p><strong>四层：</strong></p>
+        <ol>
+          <li><strong>核心抽象层</strong>：Runnable 协议（invoke/batch/stream + 配置传递 + 回调），这是整个框架的地基。</li>
+          <li><strong>集成层</strong>：上百个 model / vectorstore / loader / retriever 适配器，把各家 SDK 统一成一个接口。</li>
+          <li><strong>编排层</strong>：LCEL、Agent、Tool、Memory。</li>
+          <li><strong>生态层</strong>：LangSmith（追踪评测）、LangServe（部署）。</li>
+        </ol>
+        <p><strong>原理核心</strong>：所有组件实现同一个 Runnable 接口，所以能任意拼装；组合后的对象自动获得流式、异步、批处理、重试能力。理解这一点，就理解了 LangChain 为什么"什么都能拼"。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q4">
+      <div class="qa-head"><span class="qnum">4</span><h2>使用 LangChain 构建 Agent 的核心步骤是什么？</h2></div>
+      <div class="answer">
+        <p>七步：</p>
+        <ol>
+          <li>初始化 chat model（指定模型与采样参数）。</li>
+          <li>定义工具：写清名称、描述、参数 schema（优先用 pydantic 约束）。</li>
+          <li>组装系统提示：角色、任务边界、输出格式、何时不要调工具。</li>
+          <li>选择执行器：简单场景用 tool-calling agent，复杂流程用 LangGraph 建状态图。</li>
+          <li>加记忆：message history + 裁剪策略，或用 checkpointer 做会话状态。</li>
+          <li>挂回调与追踪，确保每次调用可回放。</li>
+          <li>建评测集做回归。</li>
+        </ol>
+        <p><strong>最关键的一步其实是第 2 步</strong>——工具描述写得含糊，模型选错工具，后面再优化 prompt 也救不回来。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q5">
+      <div class="qa-head"><span class="qnum">5</span><h2>在 LangChain 中，如何为 Agent 注册工具？</h2></div>
+      <div class="answer">
+        <p><strong>三种方式：</strong></p>
+        <ul>
+          <li><strong>装饰器</strong>：<code>@tool</code>，从函数签名和 docstring 自动生成 schema，最省事。</li>
+          <li><strong>StructuredTool</strong>：用 pydantic 模型显式定义参数，适合参数复杂、需要校验的场景。</li>
+          <li><strong>手写 schema</strong>：直接提供 JSON Schema 字典，用于对接已有 API 定义。</li>
+        </ul>
+        <p>另有 <strong>Toolkit</strong> 把一组相关工具打包，便于整体注册。</p>
+        <p><strong>四条实践要点：</strong>name 简短唯一、description 写清"何时用/何时不用"、参数用枚举与范围约束、返回值结构化（JSON 字符串）而不是自由文本。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q6">
+      <div class="qa-head"><span class="qnum">6</span><h2>LangChain 如何实现短期记忆和长期记忆？</h2></div>
+      <div class="answer">
+        <p><strong>短期记忆</strong>：本质是把历史消息拼进 prompt。实现有三种——完整 history、按 token/条数裁剪（trim）、滚动摘要（summary）。在 LangGraph 里更彻底：用 <strong>checkpointer</strong> 按 <code>thread_id</code> 持久化整个图状态，会话恢复、断点续跑都靠它。</p>
+        <p><strong>长期记忆</strong>：必须落到外部存储，LangChain 用 <code>BaseStore</code> 抽象统一了接口，支持按 namespace 读写。常见三种形态：向量库（语义检索历史）、KV/关系库（用户档案、偏好）、实体记忆（人物/项目画像）。</p>
+        <p><strong>分界</strong>：短期是"这次对话里记得"，长期是"跨会话还记得"，后者必须有写入策略和检索策略，不是简单堆历史。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q7">
+      <div class="qa-head"><span class="qnum">7</span><h2>LangChain 和 LlamaIndex 有什么区别？</h2></div>
+      <div class="answer">
+        <p><strong>LangChain 偏"应用编排"</strong>：链、Agent、工具、多步流程，广度大，什么都能接。</p>
+        <p><strong>LlamaIndex 偏"数据与检索"</strong>：文档加载、索引结构（向量/树/关键词/图）、检索策略、查询引擎、后处理，在 RAG 深度上更强。</p>
+        <p><strong>实践组合：</strong>LlamaIndex 做索引与检索层，LangChain / LangGraph 做上层编排与 Agent 循环。两者不是二选一——很多生产系统就是这么分工的。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q8">
+      <div class="qa-head"><span class="qnum">8</span><h2>LangChain4j 主要解决了哪些问题？</h2></div>
+      <div class="answer">
+        <p><strong>它是 Java 生态的等价物</strong>，解决"Java 后端团队接大模型要跨语言"的痛点：</p>
+        <ul>
+          <li>统一抽象：LLM / Embedding / VectorStore / ImageModel 的多供应商适配。</li>
+          <li><strong>AiServices</strong>：声明式接口，用注解把方法签名变成 prompt，业务代码不碰提示词拼接。</li>
+          <li>工具调用、ChatMemory、RAG（加载器 + 切分 + 检索增强）开箱可用。</li>
+          <li>与 Spring Boot / Quarkus 集成，符合企业现有架构。</li>
+        </ul>
+        <p><strong>适用判断：</strong>公司主栈是 Java、已有微服务体系、不想为 AI 功能单独维护一套 Python 服务——这时 LangChain4j 的价值最大。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q9">
+      <div class="qa-head"><span class="qnum">9</span><h2>LangChain 和 LangGraph 的核心区别是什么？</h2></div>
+      <div class="answer">
+        <p><strong>抽象范式不同：</strong>LangChain 是"管道"——数据单向流动，适合线性流程（RAG、简单 Agent）；LangGraph 是"图 + 状态机"——节点是函数，边是转移（可条件、可循环），有一份共享 state。</p>
+        <p><strong>由此带来的能力差异：</strong></p>
+        <ul>
+          <li>能否表达<strong>循环</strong>：Agent 本质就是循环，链式抽象很别扭，图很自然。</li>
+          <li>能否<strong>持久化状态</strong>：LangGraph 的 checkpointer 支持中断恢复、人机协同、时间旅行回放。</li>
+          <li>能否<strong>审计路径</strong>：图结构本身就是执行路径，trace 一眼看懂。</li>
+        </ul>
+        <p><strong>结论：</strong>简单线性流程用 Chain 更快；复杂 Agent（多轮工具、人工确认、断点恢复）应当直接上 LangGraph。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q10">
+      <div class="qa-head"><span class="qnum">10</span><h2>LangGraph 相比于 LangChain 有哪些核心优势？</h2></div>
+      <div class="answer">
+        <p>七条，按重要性排：</p>
+        <ol>
+          <li><strong>显式共享状态</strong>：state schema 明确定义，可序列化、可审计。</li>
+          <li><strong>原生支持循环与条件边</strong>：Reflection、ReAct 这类范式直接建模。</li>
+          <li><strong>持久化与恢复</strong>：checkpointer + thread_id，挂了能续。</li>
+          <li><strong>人机协同</strong>：<code>interrupt</code> 暂停等人工确认，确认后继续。</li>
+          <li><strong>可观测</strong>：图即执行路径，配合 LangSmith 看每步输入输出。</li>
+          <li><strong>多 Agent 编排自然</strong>：supervisor、handoff 都是一张图。</li>
+          <li><strong>回放调试</strong>：可重放某个历史状态，复现问题。</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="qa" id="q11">
+      <div class="qa-head"><span class="qnum">11</span><h2>LangChain 大版本升级有哪些核心变化？</h2></div>
+      <div class="answer">
+        <p>主线是"拆包 + 做减法"：</p>
+        <ul>
+          <li><strong>包结构拆细</strong>：<code>langchain-core</code> 只留抽象与协议，各集成独立成 <code>langchain-*</code> 包，避免装一个框架拖入几百个依赖。</li>
+          <li><strong>弃用旧 Chain / Memory 类</strong>：转向 LCEL 与 Runnable 组合。</li>
+          <li><strong>Agent 迁移</strong>：从 AgentExecutor 转向 LangGraph 的图式编排。</li>
+          <li><strong>统一消息与工具调用接口</strong>：跨供应商的消息格式、tool calling 规范化。</li>
+          <li><strong>可观测深度集成</strong>：回调体系与 LangSmith 打通。</li>
+        </ul>
+        <p><strong>回答提醒：</strong>一定说清版本号，新旧 API 混讲是这类题最常见的减分点。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q12">
+      <div class="qa-head"><span class="qnum">12</span><h2>Deep Research 的实现逻辑和适用场景是什么？</h2></div>
+      <div class="answer">
+        <p><strong>实现逻辑六步：</strong></p>
+        <ol>
+          <li>澄清并拆解问题为若干子问题。</li>
+          <li>子问题并行检索（web + 内部库）。</li>
+          <li>阅读抽取要点，边读边生成新查询（迭代检索）。</li>
+          <li>交叉验证，标注冲突与不确定项。</li>
+          <li>结构化撰写，逐句挂引用。</li>
+          <li>自评审补漏，输出带来源的报告。</li>
+        </ol>
+        <p><strong>技术本质：</strong>Plan-and-Execute + Agentic RAG + Reflection 的组合，不是什么新范式。</p>
+        <p><strong>适用与不适用：</strong>适合需要广度调研、多源综合、有明确交付物（竞品分析、行业综述）的任务；不适合单点事实问答（成本高十倍还不一定更准）和强实时数据。</p>
+      </div>
+    </section>
+
+  </article>
+</div>
+
+<div class="pager">
+  <div class="pager-inner">
+    <a href="tools.html"><span class="dir">上一篇</span><span class="ttl">LLM 工具调用面试题 · 22 问</span></a>
+    <a href="coding.html"><span class="dir">下一篇</span><span class="ttl">AI 编程面试题 · 14 问</span></a>
+  </div>
+</div>
+
+<footer class="foot">
+  <p>本页答案由 AI 依据公开技术原理自行整理，题目清单来自公开索引，正文内容未复制原站。</p>
+  <p>框架 API 迭代较快，请以官方文档为准。</p>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+
+  var items = document.querySelectorAll('.qa');
+  var list = document.getElementById('toc-list');
+  items.forEach(function (sec) {
+    var h = sec.querySelector('h2');
+    var n = sec.querySelector('.qnum').textContent;
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + sec.id;
+    a.innerHTML = '<span>' + n + '</span>' + h.textContent;
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+
+  var links = list.querySelectorAll('a');
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        links.forEach(function (l) { l.classList.remove('active'); });
+        var cur = list.querySelector('a[href="#' + e.target.id + '"]');
+        if (cur) cur.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  items.forEach(function (s) { obs.observe(s); });
+})();
+</script>
+</body>
+</html>

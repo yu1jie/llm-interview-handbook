@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>总目录 · 面试题 / 图解 / 项目 / 学习文档</title>
+<style>
+:root {
+  --accent: #1463b8;
+  --accent-soft: rgba(20, 99, 184, .09);
+  --bg: #fff;
+  --bg-alt: #f6f6f7;
+  --text: #26262b;
+  --text-mute: rgba(38, 38, 43, .74);
+  --text-subtle: rgba(38, 38, 43, .46);
+  --border: #eaecef;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+[data-theme="dark"] {
+  --accent: #5aa9f0;
+  --accent-soft: rgba(90, 169, 240, .14);
+  --bg: #1b1b1f;
+  --bg-alt: #202127;
+  --text: rgba(235, 235, 245, .9);
+  --text-mute: rgba(235, 235, 245, .68);
+  --text-subtle: rgba(235, 235, 245, .42);
+  --border: #2f3238;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: var(--font); background: var(--bg); color: var(--text);
+  font-size: 16px; line-height: 1.8; -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+
+.wrap { max-width: 940px; margin: 0 auto; padding: 64px 24px 80px; }
+
+.hero { text-align: center; margin-bottom: 20px; }
+.hero h1 {
+  margin: 0 0 14px; font-size: 36px; line-height: 1.3;
+  letter-spacing: -.6px; font-weight: 700;
+}
+.hero p { margin: 0 auto; max-width: 600px; color: var(--text-mute); font-size: 15.5px; }
+.hero .stats {
+  display: inline-flex; gap: 26px; margin-top: 24px;
+  padding: 10px 22px; border: 1px solid var(--border); border-radius: 100px;
+  background: var(--bg-alt);
+}
+.hero .stats div { font-size: 13px; color: var(--text-subtle); }
+.hero .stats b {
+  display: block; font-size: 19px; color: var(--text);
+  font-variant-numeric: tabular-nums; line-height: 1.4;
+}
+
+/* ── 快速跳转 ── */
+.jump {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+  margin: 26px 0 8px;
+}
+.jump a {
+  font-size: 13px; color: var(--text-mute); background: var(--bg-alt);
+  border: 1px solid var(--border); border-radius: 100px; padding: 4px 13px;
+  transition: color .2s, border-color .2s, background .2s;
+}
+.jump a:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+/* ── 分节 ── */
+.sec { margin-top: 44px; scroll-margin-top: 24px; }
+.sec-head {
+  display: flex; align-items: baseline; gap: 10px;
+  margin: 0 0 16px; padding-bottom: 9px; border-bottom: 1px solid var(--border);
+}
+.sec-head h2 { margin: 0; font-size: 18.5px; font-weight: 700; letter-spacing: -.25px; }
+.sec-head .cnt { font-size: 12.5px; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
+.sec-head .more {
+  margin-left: auto; font-size: 12.5px; color: var(--text-subtle);
+  border-bottom: 1px solid transparent; transition: color .2s, border-color .2s;
+}
+.sec-head .more:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+.card {
+  display: block; padding: 22px 22px 20px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--bg);
+  transition: border-color .2s, transform .2s, box-shadow .2s, background .2s;
+}
+.card:hover {
+  border-color: var(--accent); transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(20, 99, 184, .10); text-decoration: none;
+}
+.card .row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.card h3 { margin: 0; font-size: 17.5px; font-weight: 650; letter-spacing: -.2px; }
+.card .count {
+  font-size: 12px; color: var(--accent); background: var(--accent-soft);
+  padding: 1px 8px; border-radius: 100px; font-variant-numeric: tabular-nums;
+}
+.card p { margin: 0 0 14px; font-size: 14px; color: var(--text-mute); line-height: 1.7; }
+.card .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.card .tags span {
+  font-size: 12px; color: var(--text-subtle); background: var(--bg-alt);
+  padding: 2px 9px; border-radius: 5px;
+}
+
+/* ── 条目列表（项目 / 文档） ── */
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows li { border-bottom: 1px solid var(--border); }
+.rows li:last-child { border-bottom: none; }
+.rows a {
+  display: flex; align-items: flex-start; gap: 13px;
+  padding: 13px 12px 13px 10px; border-radius: 9px;
+  transition: background .18s;
+}
+.rows a:hover { background: var(--bg-alt); }
+.rows .n {
+  flex: 0 0 auto; min-width: 26px; font-size: 12.5px; color: var(--text-subtle);
+  font-variant-numeric: tabular-nums; line-height: 1.95; text-align: center;
+}
+.rows .body { flex: 1 1 auto; min-width: 0; }
+.rows .body b {
+  display: block; font-size: 15.5px; font-weight: 650; line-height: 1.6;
+  color: var(--text); transition: color .18s;
+}
+.rows a:hover .body b { color: var(--accent); }
+.rows .sub {
+  display: block; font-size: 13.4px; color: var(--text-mute); line-height: 1.65;
+}
+.rows .m {
+  flex: 0 0 auto; font-size: 12px; color: var(--text-subtle);
+  font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.95;
+}
+
+.note {
+  margin-top: 26px; padding: 16px 18px; border-radius: 10px;
+  background: var(--bg-alt); border-left: 3px solid var(--accent);
+  font-size: 14px; color: var(--text-mute);
+}
+.note strong, .note b { color: var(--text); }
+.note ol { margin: 8px 0 0; padding-left: 20px; }
+.note li { margin: 3px 0; }
+
+.tail {
+  margin-top: 40px; padding: 16px 18px; border-radius: 10px;
+  background: var(--bg-alt); border-left: 3px solid var(--accent);
+  font-size: 14px; color: var(--text-mute);
+}
+
+.home {
+  position: fixed; top: 18px; left: 18px; z-index: 10;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 12px 6px 9px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--bg); color: var(--text-mute);
+  font-size: 13px; transition: color .2s, border-color .2s;
+}
+.home:hover { color: var(--accent); border-color: var(--accent); }
+.home svg { width: 14px; height: 14px; }
+
+.toggle {
+  position: fixed; top: 18px; right: 18px; z-index: 10;
+  width: 34px; height: 34px; display: grid; place-items: center;
+  border: 1px solid var(--border); border-radius: 9px;
+  background: var(--bg); color: var(--text-mute); cursor: pointer;
+}
+.toggle svg { width: 17px; height: 17px; }
+[data-theme="light"] .moon { display: none; }
+[data-theme="dark"] .sun { display: none; }
+
+footer {
+  margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--border);
+  text-align: center; font-size: 12.5px; color: var(--text-subtle);
+}
+
+@media (max-width: 760px) {
+  .wrap { padding: 52px 18px 60px; }
+  .hero h1 { font-size: 26px; }
+  .grid { grid-template-columns: 1fr; }
+  .hero .stats { gap: 18px; padding: 9px 16px; }
+  .rows .m { display: none; }
+  .sec-head .more { display: none; }
+}
+</style>
+</head>
+<body>
+
+<a class="home" href="../index.html">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+  门户首页
+</a>
+
+<button class="toggle" id="theme-toggle" type="button" aria-label="切换深浅色">
+  <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+  <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+</button>
+
+<div class="wrap">
+  <div class="hero">
+    <h1>面试 · 图解 · 项目 · 学习文档</h1>
+    <p>124 道面试题的自答版、37 篇通俗图解、4 类项目拆解，以及 6 篇学习文档（<span style="white-space:nowrap">11.5 万字</span>）。全部集于这一页，可离线阅读、可打印。</p>
+    <div class="stats">
+      <div><b>6</b>科目</div>
+      <div><b>124</b>题目</div>
+      <div><b>37</b>图解</div>
+      <div><b>6</b>文档</div>
+    </div>
+    <nav class="jump">
+      <a href="#qa">面试题</a>
+      <a href="#diagram">图解专栏</a>
+      <a href="#project">面试项目</a>
+      <a href="#docs">学习文档</a>
+    </nav>
+  </div>
+
+  <!-- ── 1. 面试题 ── -->
+  <section class="sec" id="qa">
+    <div class="sec-head">
+      <h2>📚 面试题 · 自答版</h2>
+      <span class="cnt">6 科 · 124 题</span>
+      <a class="more" href="agent.html">从 Agent 开始 →</a>
+    </div>
+    <div class="grid">
+      <a class="card" href="agent.html">
+        <div class="row"><h3>Agent 面试题</h3><span class="count">30 题</span></div>
+        <p>从"什么是 Agent"一路问到 Harness 设计、自进化、人工确认边界。整条主线是：概念 → 范式 → 记忆 → 多智能体 → 工程稳定性。</p>
+        <div class="tags"><span>ReAct</span><span>记忆机制</span><span>Multi-Agent</span><span>循环治理</span><span>Harness</span></div>
+      </a>
+
+      <a class="card" href="rag.html">
+        <div class="row"><h3>RAG 面试题</h3><span class="count">23 题</span></div>
+        <p>切分、Embedding、向量库选型、多路召回、重排、幻觉治理、动态更新。重点讲清"检索端决定上限，生成端只决定兑现率"。</p>
+        <div class="tags"><span>Chunking</span><span>混合检索</span><span>Rerank</span><span>GraphRAG</span><span>评测</span></div>
+      </a>
+
+      <a class="card" href="llm.html">
+        <div class="row"><h3>大模型工程面试题</h3><span class="count">23 题</span></div>
+        <p>Transformer、位置编码、GQA、FlashAttention、LoRA、DPO/PPO、KV Cache、量化、MoE、部署选型——原理与工程取舍并重。</p>
+        <div class="tags"><span>Attention</span><span>RoPE</span><span>LoRA</span><span>KV Cache</span><span>量化</span></div>
+      </a>
+
+      <a class="card" href="tools.html">
+        <div class="row"><h3>LLM 工具调用面试题</h3><span class="count">22 题</span></div>
+        <p>Function Calling 的训练与实现、MCP 协议组成、A2A、Skill 加载、SSE 与 WebSocket、CLI 封装、执行沙箱设计。</p>
+        <div class="tags"><span>Function Calling</span><span>MCP</span><span>A2A</span><span>Skill</span><span>沙箱</span></div>
+      </a>
+
+      <a class="card" href="langchain.html">
+        <div class="row"><h3>LangChain 框架面试题</h3><span class="count">12 题</span></div>
+        <p>Chain 与 LCEL、Runnable 抽象、LangGraph 状态机、LangChain4j、框架升级史、Deep Research 实现拆解。</p>
+        <div class="tags"><span>LCEL</span><span>LangGraph</span><span>checkpointer</span><span>LlamaIndex</span></div>
+      </a>
+
+      <a class="card" href="coding.html">
+        <div class="row"><h3>AI 编程面试题</h3><span class="count">14 题</span></div>
+        <p>五种落地形态（补全 / 局部改写 / 对话 / Agent / 无人值守）、Spec 驱动、上下文供给、代码定位、审查高危模式、权限与沙箱。</p>
+        <div class="tags"><span>五种形态</span><span>Spec 驱动</span><span>代码审查</span><span>权限边界</span></div>
+      </a>
+    </div>
+  </section>
+
+  <!-- ── 2. 图解专栏 ── -->
+  <section class="sec" id="diagram">
+    <div class="sec-head">
+      <h2>💫 图解专栏 · 通俗版</h2>
+      <span class="cnt">3 栏 · 37 篇</span>
+      <a class="more" href="diagram/index.html">三栏索引与体例 →</a>
+    </div>
+    <div class="grid">
+      <a class="card" href="diagram/agent.html">
+        <div class="row"><h3>图解 Agent</h3><span class="count">8 篇</span></div>
+        <p>Agent 到底是什么、ReAct 循环、OpenClaw 的记忆与烧 token、RAG 与微调的取舍、上下文压缩、多 Agent 分工。</p>
+        <div class="tags"><span>ReAct</span><span>记忆机制</span><span>上下文压缩</span><span>多 Agent</span></div>
+      </a>
+
+      <a class="card" href="diagram/claudecode.html">
+        <div class="row"><h3>图解 Claude Code</h3><span class="count">25 篇</span></div>
+        <p>从入门操作到工程化六件套，再到源码层的架构、主循环、压缩、检索、技能加载，最后是系统提示词观察。</p>
+        <div class="tags"><span>Harness</span><span>Skills</span><span>Hooks</span><span>主循环</span><span>压缩金字塔</span></div>
+      </a>
+
+      <a class="card" href="diagram/codex.html">
+        <div class="row"><h3>图解 Codex</h3><span class="count">4 篇</span></div>
+        <p>Codex 的定位、沙箱与审批模型、和 Claude Code 的取舍差异、在真实仓库里的适用边界。</p>
+        <div class="tags"><span>沙箱</span><span>审批模型</span><span>工具设计</span></div>
+      </a>
+
+      <a class="card" href="diagram/index.html">
+        <div class="row"><h3>图解总目录</h3><span class="count">索引</span></div>
+        <p>三栏入口、每篇的固定体例说明（一句话 → 打比方 → 手绘图 → 坑在哪），以及建议的阅读顺序。</p>
+        <div class="tags"><span>三栏入口</span><span>阅读顺序</span><span>体例说明</span></div>
+      </a>
+    </div>
+  </section>
+
+  <!-- ── 3. 面试项目 ── -->
+  <section class="sec" id="project">
+    <div class="sec-head">
+      <h2>📌 面试项目拆解</h2>
+      <span class="cnt">4 类 · 按通用架构自拆</span>
+      <a class="more" href="project.html">整页阅读 →</a>
+    </div>
+    <ul class="rows">
+      <li><a href="project.html#p1">
+        <span class="n">01</span>
+        <span class="body"><b>多智能体研发协作</b><span class="sub">把「需求 → 设计 → 编码 → 评审」拆给几个角色，只通过文件产物交接；讲清产物契约与评审独立性。</span></span>
+        <span class="m">流程编排</span>
+      </a></li>
+      <li><a href="project.html#p2">
+        <span class="n">02</span>
+        <span class="body"><b>智能客服</b><span class="sub">先判断「问知识」还是「办业务」，前者检索、后者调接口，拿不准或涉权限转人工。</span></span>
+        <span class="m">RAG + 动作</span>
+      </a></li>
+      <li><a href="project.html#p3">
+        <span class="n">03</span>
+        <span class="body"><b>编码 Agent</b><span class="sub">主循环加四件套：工具集、上下文管理、权限确认、技能；重点在越权防护与自动验收。</span></span>
+        <span class="m">主循环</span>
+      </a></li>
+      <li><a href="project.html#p4">
+        <span class="n">04</span>
+        <span class="body"><b>智能 OnCall</b><span class="sub">告警进来先聚合指标 / 日志 / 变更 / 拓扑，再提假设用工具逐个验证，结论必须带证据链。</span></span>
+        <span class="m">证据链</span>
+      </a></li>
+    </ul>
+  </section>
+
+  <!-- ── 4. 学习文档 ── -->
+  <section class="sec" id="docs">
+    <div class="sec-head">
+      <h2>📘 学习文档</h2>
+      <span class="cnt">6 篇 · 11.5 万字 · 67 节</span>
+    </div>
+    <ul class="rows">
+      <li><a href="study/roadmap.html">
+        <span class="n">🧭</span>
+        <span class="body"><b>AI 算法岗冲刺路线</b><span class="sub">规划 · 三条不可动摇的判断、对标 15–20K 的完成度盘点、投什么不投什么、六个能力模块的补法与周排期。</span></span>
+        <span class="m">10.2k 字 · 11 节</span>
+      </a></li>
+      <li><a href="study/yolo-export.html">
+        <span class="n">📦</span>
+        <span class="body"><b>YOLO 导出六参数</b><span class="sub">部署链路 · format / opset / dynamic / simplify / half / int8：各参数在哪一层、改动什么、什么时候不该动。</span></span>
+        <span class="m">24.9k 字 · 21 节</span>
+      </a></li>
+      <li><a href="study/trt-routes.html">
+        <span class="n">📦</span>
+        <span class="body"><b>TensorRT 两条路线</b><span class="sub">部署链路 · Torch-TensorRT 直编与 ONNX 中转的对照拆解，以及业界默认走 ONNX 的五个理由。</span></span>
+        <span class="m">10.5k 字 · 10 节</span>
+      </a></li>
+      <li><a href="study/trt-bench.html">
+        <span class="n">📦</span>
+        <span class="body"><b>TensorRT 基准测试</b><span class="sub">部署链路 · 可信基准的四层结构、trtexec 的六个装置假设、指标判读、隐式精度与 QDQ 显式量化。</span></span>
+        <span class="m">29.5k 字 · 13 节</span>
+      </a></li>
+      <li><a href="study/detr-ad.html">
+        <span class="n">🔍</span>
+        <span class="body"><b>DETR 与无监督异常检测</b><span class="sub">检测范式 · 两处面试空白的补课方案，DETR 系四层结构 + PatchCore 主线，附 13 道验收题。</span></span>
+        <span class="m">36.4k 字 · 6 节</span>
+      </a></li>
+      <li><a href="study/prd.html">
+        <span class="n">📝</span>
+        <span class="body"><b>工业需求调研与 PRD</b><span class="sub">方法论 · 多角色访谈与现场观测 → 分清表象与根因 → 用户故事转功能需求 → 验收标准对齐。</span></span>
+        <span class="m">3.7k 字 · 6 节</span>
+      </a></li>
+    </ul>
+
+    <div class="note">
+      <b>文档阅读顺序</b>
+      <ol>
+        <li>先看《冲刺路线》，确定这周补什么、哪些先不补——其余几篇都是它的展开。</li>
+        <li>部署三篇按「导出 → 编译 → 测速」串起来读，单看任何一篇都会漏掉上下游约束。</li>
+        <li>《DETR 与异常检测》体量最大，建议按周切分，读完当周就把验收题过一遍。</li>
+        <li>《需求与 PRD》篇幅短，适合面试前一天快速过，重点记「表象 vs 根因」和验收标准那两段。</li>
+      </ol>
+    </div>
+  </section>
+
+  <div class="tail">
+    <strong>关于这份材料：</strong>题目与篇目清单取自公开索引，用于明确覆盖范围；答案、图解与项目拆解均为独立撰写，未复制任何原站正文。技术细节（尤其是协议与框架 API）迭代较快，涉及版本相关的内容请以官方文档为准。建议在面试前把答案里能对应到自己项目经历的段落，替换成你的真实例子。
+  </div>
+
+  <footer>
+    <p>本地离线站点 · 无需网络 · 支持深浅色与浏览器打印为 PDF</p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+  document.getElementById('theme-toggle').addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+})();
+</script>
+</body>
+</html>

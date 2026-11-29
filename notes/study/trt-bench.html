@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TensorRT 基准测试 · 学习文档</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="back-link" href="../../index.html">门户</a>
+    <span class="crumb-sep">/</span>
+    <a class="back-link" href="../index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      总目录
+    </a>
+    <span class="crumb-sep">/</span>
+    <span class="topic-name">TRT 基准测试</span>
+    <span class="topic-meta">部署链路</span>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅色">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>本节目录</h4>
+    <ol id="toc-list"></ol>
+  </aside>
+
+  <article class="article">
+    <header>
+      <h1>TensorRT 基准测试</h1>
+      <p class="lede">一次可信的基准由四层构成；trtexec 不是中立仪表，它自带六个装置假设。后半段讲隐式精度与 QDQ 显式量化的判读差异。</p>
+    </header>
+
+    <div class="doc">
+<blockquote><p>整合 NVIDIA 官方 Performance Benchmarking 指南（trtexec 全流程 / 高级测量技术 / 分析工具 / 硬件环境）与隐式精度—显式量化的机理对比。系列关系：《YOLO导出六参数-最终版.md》讲参数怎么拨，《TensorRT部署两条路线-直编与ONNX中转.md》讲走哪条编译链，这篇讲<strong>怎么测、测出来怎么读、读出来怎么归因</strong>。</p></blockquote>
+<hr>
+<h2 id="s1">0. 全景：一次可信的基准由四层构成</h2>
+<p>多数人只做第二层——跑出数字。数字不可信，通常是另外三层缺了。</p>
+<pre><code class="lang-mermaid">flowchart TD
+    L1["① 环境层&lt;br/&gt;时钟 / 温度 / 功耗 / 驱动 / 同步模式"] --&gt; L2["② 测量层&lt;br/&gt;trtexec / 自写定时 / CUDA events"]
+    L2 --&gt; L3["③ 指标层&lt;br/&gt;吞吐 / 中位延迟 / Enqueue / 占比判读"]
+    L3 --&gt; L4["④ 归因层&lt;br/&gt;内置 profiler / Nsight / DL Designer"]
+    L4 --&gt; R["可行动的优化决策"]
+    L1 -.-|"缺这层：数字不可复现"| R
+    L3 -.-|"缺这层：结论无法归因"| R</code></pre>
+<p><strong>一句话主线</strong>：</p>
+<blockquote><p>基准的可信度不由工具决定，由<strong>环境是否受控</strong>和<strong>收益是否可归因</strong>决定。trtexec 只负责把数字吐出来，剩下的三件事得自己做。</p></blockquote>
+<p>四层各自的失败症状：</p>
+<div class="tw"><table><thead><tr><th>层</th><th>缺失时的表现</th><th>修复手段</th></tr></thead><tbody><tr><td>① 环境</td><td>同一 engine 两次跑差几十个百分点</td><td>锁频、监控温度、记录版本指纹</td></tr><tr><td>② 测量</td><td>把前后处理算进"推理延迟"，或反之漏掉传输</td><td>明确起止点，选对定时方式</td></tr><tr><td>③ 指标</td><td>只看单一延迟数字，不问 GPU 是否打满</td><td>看吞吐与 GPU Compute Time 的比值</td></tr><tr><td>④ 归因</td><td>知道慢了，但不知道哪一层慢</td><td><code>--dumpProfile</code> → Nsight Systems</td></tr></tbody></table></div>
+<h3>0.1 十二条先排掉的误解</h3>
+<p>前八条来自精度与量化，后四条来自官方文档里最容易被读错的地方：</p>
+<div class="tw"><table><thead><tr><th>#</th><th>常见说法</th><th>实际</th></tr></thead><tbody><tr><td>1</td><td>不加参数就是纯 FP32</td><td>Ampere 及之后<strong>默认启用 TF32</strong>，卷积与矩阵乘实际走 TF32。严格 FP32 要 <code>--noTF32</code></td></tr><tr><td>2</td><td>量化都要校准</td><td>FP16 隐式<strong>不需要</strong>；<code>--int8</code> 隐式<strong>需要</strong> calibrator；FP8/INT8 显式需要离线 scale</td></tr><tr><td>3</td><td>QDQ 会让 TRT 逐节点真的 quantize 再 dequantize</td><td>Q/DQ 是<strong>边界声明</strong>，TRT 会折叠进量化 kernel，不产生显式内存往返</td></tr><tr><td>4</td><td>带 QDQ 的 onnx 还要加 <code>--fp8</code></td><td>通常不用，精度从 scale 类型推断。但<strong>非量化部分要给允许精度</strong>（<code>--fp16</code>），否则那些层留在 FP32</td></tr><tr><td>5</td><td>FP8 一定比 FP16 快 2 倍</td><td>只有 Conv/MatMul 吃得到，LayerNorm/Softmax/elementwise 多数留在 FP16。实测常见 1.3~1.9×</td></tr><tr><td>6</td><td>隐式 FP16 的精度完全不可控</td><td><code>--precisionConstraints</code>、<code>--layerPrecisions</code> 都能干预；只是默认放手给 builder</td></tr><tr><td>7</td><td>FP32 的 4.49ms 与 FP8 相比，差值就是 FP8 收益</td><td>中间隔着 FP16。<strong>官方示例的基线本就是 FP16</strong>（见第 2.6 节）</td></tr><tr><td>8</td><td>量化后 engine 换批数据仍有效</td><td>scale 是离线常量，分布漂移即失配</td></tr><tr><td>9</td><td>trtexec 报的 Latency 含数据传输</td><td>TensorRT 11 起<strong>默认排除 H2D/D2H</strong>，要测端到端必须 <code>--includeDataTransfers</code></td></tr><tr><td>10</td><td><code>--shapes</code> 决定引擎怎么编译</td><td>只有给了 <code>--min/optShapes/--maxShapes</code> 才构建动态引擎；<strong><code>--optShapes</code> 才是 tactic 选择依据</strong>，<code>--shapes</code> 只是实测形状</td></tr><tr><td>11</td><td>CUDA 图是可选的性能优化</td><td>trtexec <strong>默认开启</strong>，<code>--noCudaGraph</code> 是用来<strong>诊断</strong>的：关掉后吞吐大跌即说明是 enqueue-bound（第 1.3 节展开）</td></tr><tr><td>12</td><td>同一个 engine 两次测应当一致</td><td>默认 200ms/3s 的采样窗口太短，受降频、后台占用、首帧 tactic 加载影响。要 <code>--warmUp=500 --iterations=100 --duration=60</code></td></tr></tbody></table></div>
+<hr>
+<h2 id="s2">1. 测试谱系：trtexec 站在哪一格</h2>
+<p>这一节回答一个比"怎么跑命令"更前置的问题：<strong>市面上这么多测法，trtexec 到底测的是哪一层，它的数字为什么不能直接当产品指标。</strong></p>
+<p>先分清两件常被混为一谈的事：</p>
+<ul><li><strong>测什么层级</strong>（抽象层次）——L1 kernel 到 L5 系统级</li><li><strong>用什么装置测</strong>（测量机制）——墙钟 / CUDA 事件 / CUDA Graph / profiler 注入</li></ul>
+<p>trtexec 在两者上都有确定位置：它测 <strong>L3 引擎级</strong>，用 <strong>CUDA Graph + 预排队 + 长窗口</strong> 这套装置。</p>
+<h3>1.1 五个抽象层次</h3>
+<pre><code class="lang-mermaid">flowchart TD
+    L5["L5 系统级&lt;br/&gt;采集 → 预处理 → 推理 → 后处理 → 输出"] --&gt; L4["L4 应用级&lt;br/&gt;你程序里的推理段"]
+    L4 --&gt; L3["L3 引擎级&lt;br/&gt;单次 forward"]
+    L3 --&gt; L2["L2 层 / 算子级&lt;br/&gt;每个引擎层耗时"]
+    L2 --&gt; L1["L1 kernel 级&lt;br/&gt;单个 CUDA kernel"]
+    style L3 fill:#CECBF6,stroke:#534AB7</code></pre>
+<div class="tw"><table style="min-width:690px"><thead><tr><th>层级</th><th>测什么</th><th>代表工具</th><th>数字的含义</th><th>能否跨机器比较</th></tr></thead><tbody><tr><td>L5 系统级</td><td>业务整链</td><td>自写脚本、Triton <code>perf_analyzer</code>、Nsight Systems 时间线</td><td>用户感知延迟</td><td>不能（依赖业务实现）</td></tr><tr><td>L4 应用级</td><td>你的程序里推理那一段</td><td><code>std::chrono</code>、<code>cudaEvent</code>、NVTX 范围</td><td>含你的调度与拷贝</td><td>不能（依赖代码质量）</td></tr><tr><td><strong>L3 引擎级</strong></td><td><strong>单次 forward</strong></td><td><strong>trtexec、polygraphy</strong></td><td><strong>引擎能力上界</strong></td><td><strong>能</strong></td></tr><tr><td>L2 层 / 算子级</td><td>每个（融合后）引擎层耗时</td><td><code>trtexec --dumpProfile</code>、Nsight DL Designer</td><td>时间分布</td><td>弱（依赖引擎版本）</td></tr><tr><td>L1 kernel 级</td><td>单个 CUDA kernel</td><td>Nsight Systems、Nsight Compute</td><td>硬件执行细节</td><td>弱（依赖架构）</td></tr></tbody></table></div>
+<p>三点判读：</p>
+<ol><li><strong>只有 L3 是可比的</strong>。同一个 engine 在别人的 L40S 上跑 trtexec 得 28 ms，你的机器上跑 29 ms，这个比较成立。换成 L5 的"端到端 45 ms"就没有可比性——两人的前后处理实现不同。</li><li><strong>trtexec 向上不越界</strong>。它不碰预处理、不碰后处理、默认不碰数据传输。所以你拿它报"产线 30 FPS 够不够"是层级错配。</li><li><strong>trtexec 向下可拆解</strong>。<code>--dumpProfile</code> 让它一直下探到 L2，这是它比其他 L3 工具强的地方。</li></ol>
+<h3>1.2 trtexec 不是中立仪表：六个装置假设</h3>
+<p>这是全文最需要记住的一张表。trtexec 报出的每个数字，都带着下面这组前提：</p>
+<div class="tw"><table style="min-width:690px"><thead><tr><th>#</th><th>装置假设</th><th>默认行为</th><th>改变方式</th><th>对数字的影响</th></tr></thead><tbody><tr><td>1</td><td><strong>CUDA Graph</strong></td><td><strong>默认开启</strong>：把 execution context 的 enqueue 捕获成图，之后 launch 图而非调 enqueue</td><td><code>--noCudaGraph</code></td><td>省掉每帧 kernel launch 开销。小模型/小 batch 可达数十个百分点</td></tr><tr><td>2</td><td>提前排队</td><td>排入多批推理再回收（b0→b1→wait b0→b2→wait b1…）</td><td>无开关（固定行为）</td><td>掩盖主机提交延迟，测的是 GPU 连续工作能力</td></tr><tr><td>3</td><td>不逐轮同步</td><td>只在整段结束时同步</td><td>无开关</td><td>同步开销不进延迟</td></tr><tr><td>4</td><td>长窗口取中位</td><td>预热 ≥200ms，推理 ≥10 次或 ≥3s</td><td><code>--warmUp</code> / <code>--iterations</code> / <code>--duration</code></td><td>抹平抖动，得到稳定值</td></tr><tr><td>5</td><td>不计传输</td><td>11.x 起默认排除 H2D/D2H</td><td><code>--includeDataTransfers</code></td><td>报告值不含拷贝</td></tr><tr><td>6</td><td>随机输入</td><td>默认随机生成张量</td><td><code>--loadInputs</code></td><td>数据依赖形状的层会失真</td></tr></tbody></table></div>
+<p>所以那句话应该这样写：</p>
+<blockquote><p><strong>trtexec 的数字 = 在「CUDA Graph + 预排队 + 无逐轮同步 + 无传输 + 无前后处理 + 随机输入」条件下的引擎吞吐上界。</strong></p></blockquote>
+<p>"上界"这个词是准确的。它测的是引擎在理想调度下的能力，不是你的应用实际能拿到的性能。</p>
+<h3>1.3 关于 CUDA Graph：你的判断对，但要精确到边界</h3>
+<p>你说"trtexec 本身就是 CUDA Graph 测试"，方向完全正确。精确表述是：</p>
+<p><strong>trtexec 的默认执行路径就是 CUDA Graph 路径。</strong> 它先捕获执行上下文队列函数的 CUDA 图，然后每次推理启动这张图，而不是调用 <code>enqueueV3</code>。所以——</p>
+<ul><li>不加任何参数时，你拿到的数字是"CUDAGraph 模式"的数字，<strong>不是"裸 enqueue"的数字</strong>；</li><li>想看裸 enqueue 差多少，必须自己跑两次：默认一次，<code>--noCudaGraph</code> 一次，两者相减；</li><li>但它<strong>不是"测 CUDA Graph 的工具"</strong>——它不报告图的捕获耗时，也不分析图的节点结构。它是"默认使用 CUDA Graph 的引擎基准工具"。</li></ul>
+<p>这个区分有实际后果：任何声称"我的推理框架比 trtexec 快"的对比，如果对方没开 CUDA Graph 而 trtexec 默认开了，这个对比就是无效的。<strong>比较前先对齐装置假设，再谈数字。</strong></p>
+<h3>1.4 CUDA Graph 省的是什么、不省什么</h3>
+<div class="tw"><table><thead><tr><th>省</th><th>不省</th></tr></thead><tbody><tr><td>CPU 侧提交开销：驱动参数校验、kernel 逐个提交、流同步检查</td><td>GPU 计算时间</td></tr><tr><td>每帧的 launch 次数（整图一次提交）</td><td>H2D/D2H 传输时间</td></tr><tr><td>部分场景下的 CPU 占用</td><td>显存带宽与占用率</td></tr></tbody></table></div>
+<p>机理：裸调用时每个 kernel 都要走一次驱动提交路径，单次开销随驱动版本在几微秒量级（Windows/WDDM 下更高）；CUDA Graph 把 N 次提交压成 1 次，摊销到每个 kernel 后接近于零。</p>
+<p>由此得出一条可用的估算规则：</p>
+<blockquote><p>收益 ≈ Σ(单 kernel launch 开销) − 一次整图 launch 开销</p></blockquote>
+<p><strong>kernel 数量越多、GPU 计算越短，收益越大。</strong> 反过来说：</p>
+<ul><li>大 batch、大模型（GPU 计算几十毫秒占主导）→ CUDA Graph 收益趋近于零，官方那组 ViT-L batch 128 的例子里，开不开基本没差；</li><li>小模型、小 batch、层数碎（检测头一层几十个小算子）→ 收益可能有几十个百分点。</li></ul>
+<p><strong>官方判据</strong>：<code>--noCudaGraph</code> 后吞吐大幅降低，说明你的负载是 <strong>enqueue-bound</strong>（主机提交主导，不是 GPU 算力主导）。此时的正确应对是增大 batch、用 <code>--infStreams</code> 多流、保留 CUDA Graph，而不是去优化 kernel。</p>
+<p>两个必须知道的约束：</p>
+<ol><li><strong>捕获期间不能有同步、内存分配、流切换、主机回调</strong>。所以应用里要用 CUDA Graph，前提是输入输出地址固定（双缓冲/环形缓冲），否则每帧更新地址的代价会吃掉收益。</li><li><strong>捕获的是具体形状下的 launch 序列</strong>。动态引擎换形状后需要重新捕获或更新节点参数。因此动态引擎的 CUDA Graph 收益必须<strong>按形状分别测</strong>——trtexec 也是按 <code>--shapes</code> 捕获的，你在 batch=1 上测到的结论不能外推到 batch=32。</li></ol>
+<h3>1.5 六类差异：为什么你写的代码总比 trtexec 慢</h3>
+<p>这张表解释了绝大多数"工具说 5 ms，我的程序 20 ms"的困惑。</p>
+<div class="tw"><table><thead><tr><th>差异来源</th><th>trtexec</th><th>你的代码（典型）</th><th>量级</th></tr></thead><tbody><tr><td>CUDA Graph</td><td>开</td><td>通常不开</td><td>小模型数十 %，大模型 ≈0</td></tr><tr><td>等待策略</td><td>整段结束才同步</td><td>每帧 <code>synchronize</code></td><td>每帧多出数十 µs 到 ms</td></tr><tr><td>排队深度</td><td>预排多批</td><td>单请求串行</td><td>吞吐可差数倍</td></tr><tr><td>前后处理</td><td>不含</td><td>含 letterbox / 解码 / NMS</td><td>检测模型常占 30~60%</td></tr><tr><td>数据传输</td><td>11.x 默认不计</td><td>计入</td><td>小模型/大输入显著</td></tr><tr><td>输入内容</td><td>随机</td><td>真实</td><td>一般无差；含 <code>NonZero</code> 等数据依赖层时差异大</td></tr><tr><td><strong>冷启动</strong></td><td><strong>不含</strong>（只测稳态）</td><td>含 context 创建、反序列化、首次推理</td><td>可达稳态的数倍</td></tr></tbody></table></div>
+<p>最后一行是 trtexec 的结构性盲区：它报告的是热稳态性能。产线开机第一帧、服务冷启动、模型热切换的延迟，它一概不覆盖，必须自己在应用里测。</p>
+<h3>1.6 工具分工：每个工具只回答一个问题</h3>
+<div class="tw"><table><thead><tr><th>工具</th><th>唯一能回答的问题</th><th>不能回答</th><th>必须用的时刻</th></tr></thead><tbody><tr><td><strong>trtexec</strong></td><td>这个引擎 / 这个精度 / 这个形状能跑多快</td><td>你的应用能跑多快</td><td>选型、出报告、抓回归</td></tr><tr><td><strong>polygraphy</strong></td><td>数值对不对、从哪一层开始发散</td><td>快不快（顺带跑不代表基准）</td><td>量化验收、精度定位</td></tr><tr><td>自写 <code>chrono</code></td><td>我的程序这一段多快</td><td>慢在哪</td><td>端到端 SLA</td></tr><tr><td>自写 <code>cudaEvent</code></td><td>纯 GPU 工作多久</td><td>主机开销多少</td><td>隔离 GPU 与主机成本</td></tr><tr><td>Nsight Systems</td><td>时间花在哪个 kernel / 流 / 传输上空转</td><td>这个 kernel 为什么慢</td><td>归因</td></tr><tr><td>Nsight Compute</td><td>这个 kernel 为什么慢（访存 / 占用率）</td><td>整体延迟</td><td>kernel 级优化</td></tr><tr><td>Nsight DL Designer</td><td>引擎层对应哪些源 ONNX 节点</td><td>运行时行为</td><td>改模型结构时</td></tr><tr><td>Triton <code>perf_analyzer</code></td><td>服务化后的并发吞吐</td><td>单引擎能力</td><td>部署验收</td></tr></tbody></table></div>
+<p>原则：<strong>一个工具只回答它被设计来回答的那个问题。</strong> 用 trtexec 报端到端、用 Nsight 报吞吐，都是错配——不是工具不好，是问错了对象。</p>
+<h3>1.7 为什么要用 trtexec：六条理由，三条盲区</h3>
+<p>值得用，不是因为它是唯一选择，是因为下面六件事它做得最省。</p>
+<div class="tw"><table><thead><tr><th>#</th><th>理由</th><th>具体表现</th></tr></thead><tbody><tr><td>1</td><td><strong>口径统一</strong></td><td>NVIDIA 官方口径，跨团队、跨机器、跨时间的唯一共同语言。别人问你"这个模型多快"，给 trtexec 数字谁都能复核</td></tr><tr><td>2</td><td><strong>零代码</strong></td><td>不用写 binding 分配、不用管反序列化、不用管流与事件，一条命令覆盖构建 + 测量</td></tr><tr><td>3</td><td><strong>命令即记录</strong></td><td>参数就是实验配置。一条命令行粘进实验记录，半年后能原样复现</td></tr><tr><td>4</td><td><strong>能抓回归</strong></td><td>放进 CI，每次改模型/升版本跑同一条命令，吞吐掉 5% 就报警</td></tr><tr><td>5</td><td><strong>自带拆解</strong></td><td><code>--dumpProfile</code> 给层耗时，<code>--dumpLayerInfo</code> 给层参数，不需要装第二个工具</td></tr><tr><td>6</td><td><strong>变体全覆盖</strong></td><td>动态形状、多流、CUDA Graph、timing cache、序列化引擎、真实输入，各对应一个 flag</td></tr></tbody></table></div>
+<p>三条它做不到的，必须换工具：</p>
+<div class="tw"><table><thead><tr><th>盲区</th><th>为什么</th><th>替代</th></tr></thead><tbody><tr><td>端到端延迟</td><td>不含前后处理，11.x 默认不含传输</td><td>应用内 <code>chrono</code> / NVTX</td></tr><tr><td>冷启动延迟</td><td>只测热稳态</td><td>应用内测首帧</td></tr><tr><td>服务并发能力</td><td>单进程单引擎，无请求调度</td><td>Triton <code>perf_analyzer</code></td></tr></tbody></table></div>
+<h3>1.8 该用哪个：一张决策图</h3>
+<pre><code class="lang-mermaid">flowchart TD
+    Q["我要回答什么？"]
+    Q --&gt;|"引擎能跑多快"| A1["trtexec"]
+    Q --&gt;|"我的应用能跑多快"| A2["应用内 chrono / NVTX"]
+    Q --&gt;|"服务能扛多少并发"| A3["Triton perf_analyzer"]
+    Q --&gt;|"数值对不对"| A4["polygraphy"]
+    Q --&gt;|"为什么慢"| Q2{"定位到哪一层？"}
+    Q2 --&gt;|"哪层贵"| A5["trtexec --dumpProfile"]
+    Q2 --&gt;|"哪个 kernel 贵"| A6["Nsight Systems"]
+    Q2 --&gt;|"kernel 内部为何慢"| A7["Nsight Compute"]
+    Q2 --&gt;|"对应哪些源节点"| A8["Nsight DL Designer"]</code></pre>
+<p>顺序也不能反：先 L3 拿到总量，再 L2 找贵层，最后 L1 看 kernel。直接从 L1 开始会被几千个 kernel 淹没。</p>
+<hr>
+<h2 id="s3">2. 指标定义与判读</h2>
+<h3>2.1 三个基础概念</h3>
+<div class="tw"><table><thead><tr><th>指标</th><th>定义</th><th>何时是硬指标</th></tr></thead><tbody><tr><td>延迟</td><td>从输入呈现到输出可用，单次推理耗时</td><td>安全关键、实时交互</td></tr><tr><td>吞吐</td><td>单位时间完成的推理数</td><td>批量处理、离线产线</td></tr><tr><td><strong>上限约束下的吞吐</strong></td><td>先定最大可接受延迟，再在该上限下测吞吐</td><td><strong>多数生产系统的真实诉求</strong></td></tr></tbody></table></div>
+<p>第三个框架最实用：它把"快"和"多"的取舍显式化。产线 30 FPS 的要求，等价于"延迟 ≤33ms 前提下能跑多少路"。</p>
+<h3>2.2 测量的起止点必须先钉死</h3>
+<div class="tw"><table><thead><tr><th>口径</th><th>含什么</th><th>适用</th></tr></thead><tbody><tr><td>纯推理</td><td>只有网络前向</td><td>比较模型 / 精度 / 引擎</td></tr><tr><td>端到端</td><td>预处理 + 前向 + 后处理 + 传输</td><td>承诺 SLA、容量规划</td></tr><tr><td>应用内</td><td>再叠加调度、队列、业务逻辑</td><td>系统级验收</td></tr></tbody></table></div>
+<p><code>trtexec</code> 只测网络前向（加上可选的数据传输），<strong>不含 letterbox、解码、NMS、坐标还原</strong>。用它报"端到端延迟"是常见错误——检测模型前后处理常占三到五成。</p>
+<h3>2.3 trtexec 报的八个指标</h3>
+<div class="tw"><table><thead><tr><th>指标</th><th>含义</th><th>判读</th></tr></thead><tbody><tr><td>Throughput</td><td>推理次数 / 总墙钟时间</td><td>与 <code>1/GPU Compute Time</code> 比较，明显偏低说明 GPU 未充分利用</td></tr><tr><td>Latency</td><td>H2D + GPU Compute + D2H</td><td>默认传输为 0，所以等于 GPU Compute Time</td></tr><tr><td>Enqueue Time</td><td>主机为排队推理花的延迟（H2D/D2H API、主机启发式、kernel 启动）</td><td><strong>超过 GPU Compute Time 即 enqueue-bound</strong></td></tr><tr><td>H2D Latency</td><td>单次输入传输</td><td>默认禁用，需 <code>--includeDataTransfers</code></td></tr><tr><td>D2H Latency</td><td>单次输出传输</td><td>同上</td></tr><tr><td>GPU Compute Time</td><td>执行 CUDA kernel 的 GPU 延迟</td><td>真正的算力口径</td></tr><tr><td>Total Host Walltime</td><td>首次推理（热身后）排队到末次完成的墙钟</td><td>与 Total GPU 比较，差太多说明有空洞</td></tr><tr><td>Total GPU Compute Time</td><td>所有推理 GPU 时间之和</td><td>若远小于墙钟，GPU 被主机/传输拖空</td></tr></tbody></table></div>
+<p>两条现场可验证的判读：</p>
+<ol><li><strong>官方示例里 Latency 与 GPU Compute Time 数值完全相同</strong>（51.9474 ms = 51.9474 ms），正是因为默认不计传输。看到 H2D/D2H 全 0 不要以为没有拷贝，是没测。</li><li><strong>Throughput × Latency ≈ 1000 ms</strong>（19.2498 × 51.9474 ≈ 1000）。这说明流水线没有产生重叠收益，GPU 全程被算力占满。反过来，若乘积远大于 1000，说明存在深度流水，此时<strong>单次延迟不代表吞吐能力</strong>，两个数字必须分开报。</li></ol>
+<h3>2.4 trtexec 的调度方式</h3>
+<p>为了最大化 GPU 利用率，trtexec 会提前排队一批推理：</p>
+<pre><code>enqueue b0 → enqueue b1 → wait b0 → enqueue b2 → wait b1 → enqueue b3 → ...</code></pre>
+<p>配合 <code>--infStreams=N</code> 可做交叉推理多流，每个流各自遵循这个模式。两点推论：</p>
+<ul><li><strong>batch 大时</strong>（如 ViT-L 的 128），单批就吃满 GPU，流水深度无用，此时 <code>吞吐 ≈ 1000/延迟</code>。</li><li><strong>batch 小时</strong>，吞吐由主机提交速率和流水深度决定，<code>Enqueue Time</code> 会成为瓶颈信号。这时该上 CUDA 图或多流，而不是优化 GPU kernel。</li></ul>
+<h3>2.5 每层拆解</h3>
+<pre><code class="lang-bash">trtexec --loadEngine=model.plan --dumpProfile --profilingVerbosity=detailed
+trtexec --onnx=model.onnx --dumpLayerInfo --profilingVerbosity=detailed</code></pre>
+<ul><li><code>--dumpProfile</code>：输出每层耗时。<strong>注意这是融合后的引擎层</strong>，不是 ONNX 节点，一个引擎层可能对应十几个源节点。</li><li><code>--dumpLayerInfo</code>：输出每层对应的操作与参数、binding 信息，用来把引擎层映射回源算子。</li></ul>
+<p>这两个配合第 8 节的分析工具，构成"从总延迟到具体 kernel"的路径。</p>
+<h3>2.6 官方案例：ViT-L/16 的 FP16 与 FP8</h3>
+<p>环境：<code>vit-large-patch16-224</code>，batch=128，输入 128×3×224×224。</p>
+<div class="tw"><table><thead><tr><th>档</th><th>Throughput</th><th>中位延迟</th><th>相对上一档</th></tr></thead><tbody><tr><td>FP16（动态 batch）</td><td>19.2498 qps（≈2464 img/s）</td><td>51.98 ms</td><td>—</td></tr><tr><td>FP8（ModelOpt QDQ）</td><td>34.6279 qps</td><td>28.90 ms</td><td><strong>+80% 吞吐，延迟 −44%</strong></td></tr></tbody></table></div>
+<p>三点必须看清：</p>
+<ol><li><strong>基线是 FP16，不是 FP32。</strong> 导出脚本里 <code>model.eval().half()</code>。所以这 80% 是 <strong>FP16 → FP8 的净收益</strong>，不含 TF32→FP16 那一段。这正是"四档阶梯"方法论存在的理由。</li><li><strong>官方自己也标了这组数不能当部署基线</strong>：显卡、驱动、CUDA 版本、时钟状态都未记录。</li><li><strong>官方还明确声明这是性能实验而非可部署结果</strong>：校准用的是随机数据、未做精度验证。</li></ol>
+<hr>
+<h2 id="s4">3. 基准测试基础：准备 → 构建 → 测量 → 读结果</h2>
+<h3>3.1 准备模型</h3>
+<p>官方示例把 PyTorch 模型导成<strong>带动态 batch 维的 FP16 ONNX</strong>：</p>
+<pre><code class="lang-python">import torch
+from transformers import ViTForImageClassification
+
+model = ViTForImageClassification.from_pretrained(
+    "google/vit-large-patch16-224", hidden_act="gelu_fast"
+).eval().half()
+input_tensor = torch.rand((1, 3, 224, 224), dtype=torch.float16)
+
+torch.onnx.export(
+    model, (input_tensor,), "vit.onnx",
+    input_names=["input"],
+    dynamo=False,
+    dynamic_axes={"input": {0: "batch"}},
+)</code></pre>
+<p>三个细节值得注意：<code>.half()</code> 在导出前就把权重降到 FP16（省掉 TRT 侧的 cast）；<code>dynamic_axes</code> 只放开 batch 轴；<code>dynamo=False</code> 走传统导出器，行为更可预测。</p>
+<h3>3.2 查输入名与形状（不要靠猜）</h3>
+<pre><code class="lang-bash">polygraphy inspect model vit.onnx</code></pre>
+<p>输出里的关键行：</p>
+<pre><code>{input [dtype=float16, shape=('batch', 3, 224, 224)]}</code></pre>
+<p><code>'batch'</code> 是符号维度。所以 batch=128 的实际形状写成 <code>input:128x3x224x224</code>。</p>
+<h3>3.3 构建与测量</h3>
+<pre><code class="lang-bash">trtexec --onnx=vit.onnx --shapes=input:128x3x224x224</code></pre>
+<ul><li><code>--onnx</code>：输入模型</li><li><code>--shapes</code>：实测形状，格式 <code>name1:shape1,name2:shape2,...</code></li></ul>
+<p>一条命令同时完成三件事：解析 ONNX → 构建 engine → 跑性能测量并打印摘要。只要其中一件可用 <code>--loadEngine</code> 跳过构建，或 <code>--skipInference</code> 跳过推理。</p>
+<h3>3.4 读结果</h3>
+<p>比较数据只取两个：<strong>吞吐</strong>与<strong>中位延迟</strong>。min/max/percentile 用于看抖动，不用于横向比较。</p>
+<p>翻完数字必须补上环境指纹，否则这批数据无法复核——见第 9 节与第 10 节。</p>
+<hr>
+<h2 id="s5">4. 隐式精度 vs 显式量化</h2>
+<h3>4.1 机理：为什么 FP16 免校准，FP8 必须校准</h3>
+<p>根因只有一个：<strong>动态范围</strong>。</p>
+<div class="tw"><table style="min-width:828px"><thead><tr><th>格式</th><th>位分配（符号+指数+尾数）</th><th>最大值</th><th>最小正规数</th><th>相对精度</th><th>需要知道分布吗</th></tr></thead><tbody><tr><td>FP32</td><td>1 + 8 + 23</td><td>3.40e38</td><td>1.18e-38</td><td>1.2e-7</td><td>否</td></tr><tr><td><strong>TF32</strong></td><td>1 + 8 + 10</td><td>3.40e38</td><td>1.18e-38</td><td>9.8e-4</td><td>否</td></tr><tr><td>FP16</td><td>1 + 5 + 10</td><td>65504</td><td>6.10e-5</td><td>9.8e-4</td><td>否</td></tr><tr><td><strong>FP8 E4M3</strong></td><td>1 + 4 + 3</td><td><strong>448</strong></td><td>0.0156</td><td>≈6.25%</td><td><strong>是</strong></td></tr><tr><td>FP8 E5M2</td><td>1 + 5 + 2</td><td>57344</td><td>6.1e-5</td><td>≈12.5%</td><td><strong>是</strong></td></tr><tr><td>INT8</td><td>定点 8 bit</td><td>Δ×127</td><td>—</td><td>Δ 恒定</td><td><strong>是</strong></td></tr></tbody></table></div>
+<p>三条推论：</p>
+<ol><li><strong>TF32 是"无损降精度"的样板</strong>。尾数砍到 10 位（同 FP16），指数保留 8 位（同 FP32）。精度同 FP16、范围同 FP32，所以默认开启却几乎无人察觉。</li><li><strong>FP16 靠宽指数就安全</strong>。5 位指数覆盖 6.1e-5 ~ 65504，正常激活都在区间内。风险只有溢出，不是分辨率。</li><li><strong>FP8 E4M3 最大值只有 448</strong>。某一层激活出现 600 就 clip 成 448，不可逆。<strong>必须先跑真实数据统计每层 max，才能定 scale。</strong></li></ol>
+<p>校准的本质不是调参，是<strong>测分布</strong>。这也解释了为什么随机数据校准只能测性能、不能测精度：它测出的 range 与真实分布无关。</p>
+<h3>4.2 硬件前提（会把测试直接卡死）</h3>
+<div class="tw"><table><thead><tr><th>架构</th><th>计算能力</th><th>FP8</th></tr></thead><tbody><tr><td>Ampere（A100 / A10 / A30）</td><td>8.0 / 8.6</td><td><strong>不支持</strong></td></tr><tr><td>Ada（L4 / L40S / RTX 40 系）</td><td>8.9</td><td>支持</td></tr><tr><td>Hopper（H100 / H200）</td><td>9.0</td><td>支持</td></tr><tr><td>Blackwell</td><td>10.0</td><td>支持</td></tr></tbody></table></div>
+<pre><code class="lang-bash">nvidia-smi --query-gpu=name,compute_cap --format=csv</code></pre>
+<p>在 A100 上做 FP8 基准跑不出结果；更糟的是静默回退——你会拿到一个"FP8 引擎"，实际全部走了 FP16 单元。</p>
+<h3>4.3 两条路的精度决策权</h3>
+<pre><code class="lang-mermaid">flowchart LR
+    subgraph A["路线一 · 隐式精度"]
+        direction LR
+        a1["ONNX&lt;br/&gt;无 QDQ"] --&gt; a2["trtexec&lt;br/&gt;--fp16 / --int8"] --&gt; a3["Builder 逐层选类型"] --&gt; a4["engine"]
+    end
+    subgraph B["路线二 · 显式量化"]
+        direction LR
+        b1["ONNX"] --&gt; b2["ModelOpt&lt;br/&gt;校准求 scale"] --&gt; b3["带 QDQ 的 ONNX"] --&gt; b4["trtexec&lt;br/&gt;按图执行"]
+    end</code></pre>
+<div class="tw"><table><thead><tr><th></th><th>路线一</th><th>路线二</th></tr></thead><tbody><tr><td>决策位置</td><td>Builder 内部</td><td>计算图里</td></tr><tr><td>粒度</td><td>整图 + 全局策略</td><td>每个张量</td></tr><tr><td>可审计性</td><td>差（只看日志）</td><td>好（Netron 看 scale）</td></tr><tr><td>抗分布漂移</td><td>FP16 强</td><td>弱（scale 固化）</td></tr></tbody></table></div>
+<h3>4.4 路线一：隐式精度命令</h3>
+<pre><code class="lang-bash"># 默认（FP32 + TF32）
+trtexec --onnx=best.onnx --saveEngine=best_fp32.plan
+
+# 严格 FP32，用于与论文数字对齐
+trtexec --onnx=best.onnx --noTF32 --saveEngine=best_strict_fp32.plan
+
+# FP16，生产默认档
+trtexec --onnx=best.onnx --fp16 --saveEngine=best_fp16.plan
+
+# 隐式 INT8，需要校准缓存
+trtexec --onnx=best.onnx --int8 --calib=calib.cache --saveEngine=best_int8.plan
+
+# 全精度放开，builder 自选最快组合
+trtexec --onnx=best.onnx --best --saveEngine=best_auto.plan</code></pre>
+<p>隐式模式的边界：</p>
+<div class="tw"><table><thead><tr><th>能做</th><th>不能做</th></tr></thead><tbody><tr><td>逐层选 FP16 或回退高精度</td><td>指定"这一层必须 INT8，scale=X"</td></tr><tr><td>按 <code>--layerPrecisions</code> 接受粗粒度干预</td><td>表达 per-channel 激活 scale</td></tr><tr><td>用 <code>--precisionConstraints</code> 控制严格程度</td><td>只量化部分层且逐层可审计</td></tr></tbody></table></div>
+<h3>4.5 路线二：ModelOpt 量化</h3>
+<pre><code class="lang-bash">pip3 install --no-cache-dir --extra-index-url https://pypi.nvidia.com nvidia-modelopt[all]
+
+python3 -m modelopt.onnx.quantization \
+    --onnx_path vit.onnx \
+    --quantize_mode fp8 \
+    --output_path vit-quantized.onnx</code></pre>
+<p>官方说明：从 <code>vit.onnx</code> 加载，<strong>用随机数据校准</strong>，在图中插入 Quantize/Dequantize 节点，保存为 <code>vit-quantized.onnx</code>。随机数据只适用于"只关心性能、不关心精度"的场景；要真实数据校准见 ModelOpt 的 ONNX 量化指南。</p>
+<p>校准数据三档：</p>
+<div class="tw"><table><thead><tr><th>数据</th><th>用途</th><th>后果</th></tr></thead><tbody><tr><td>随机张量</td><td>验证流程跑得通</td><td>scale 失真，精度无参考价值</td></tr><tr><td>少量真实图（几十张）</td><td>快速试</td><td>分布覆盖不全，长尾层 scale 偏小</td></tr><tr><td>真实工况集（100~500 张）</td><td><strong>正式基准</strong></td><td>覆盖低照度/反光/不同批次才有意义</td></tr></tbody></table></div>
+<h3>4.6 TRT 对 QDQ 的四步处理</h3>
+<div class="tw"><table><thead><tr><th>步</th><th>动作</th><th>结果</th></tr></thead><tbody><tr><td>①</td><td>Parser 读 Q/DQ，取 scale 与 zero point</td><td>得到每张量量化参数</td></tr><tr><td>②</td><td>相邻 Q-DQ 对（中间无算子）消除</td><td>不产生额外算子</td></tr><tr><td>③</td><td>Q → 算子 → DQ 整段标记为量化算子，scale 传给 kernel</td><td>边界内低精度，无内存往返</td></tr><tr><td>④</td><td>遇到不支持该精度的层</td><td>插入 reformat 边界，该层走更高精度</td></tr></tbody></table></div>
+<p><strong>TensorRT 11 的版本事实</strong>：强类型网络（strongly typed network）自 11.0.0 起成为默认，<code>--stronglyTyped</code> 标志仅保留兼容且已禁止操作。这意味着 Q/DQ 的类型声明在 11.x 上是<strong>强制契约</strong>：TRT 不能跨 Q/DQ 边界偷偷改精度，第 ④ 步的 reformat 是格式转换而非精度决策。所以"TRT 必须严格按 QDQ 执行"这句话在 11.x 上比在 10.x 上更成立。</p>
+<h3>4.7 跑量化 onnx 的三个要点</h3>
+<pre><code class="lang-bash">trtexec --onnx=vit-quantized.onnx \
+        --shapes=input:128x3x224x224 \
+        --fp16 \
+        --dumpLayerInfo --profilingVerbosity=detailed</code></pre>
+<ol><li><strong><code>--fp16</code> 不能省。</strong> QDQ 只框住被量化的部分；LayerNorm、Softmax、残差相加没被框住的层，不给允许精度就默认留在 FP32，结果是"量化了没变快"，甚至因 reformat 增多而更慢。</li><li><strong>一般不加 <code>--fp8</code>。</strong> 精度从 Q/DQ 的 scale 类型推断；报精度相关错误时再试。</li><li><strong><code>--dumpLayerInfo</code> 必看。</strong> 逐层确认目标层标了 FP8，这是"FP8 真的生效"的唯一证据。</li></ol>
+<hr>
+<h2 id="s6">5. 形状与执行配置</h2>
+<h3>5.1 静态 vs 动态形状</h3>
+<pre><code class="lang-bash">trtexec --onnx=vit-quantized.onnx \
+    --minShapes=input:1x3x224x224 \
+    --optShapes=input:128x3x224x224 \
+    --maxShapes=input:1024x3x224x224 \
+    --shapes=input:16x3x224x224</code></pre>
+<p>四个参数各管什么，必须分清：</p>
+<div class="tw"><table><thead><tr><th>参数</th><th>作用</th><th>误读后果</th></tr></thead><tbody><tr><td><code>--minShapes</code> / <code>--maxShapes</code></td><td>定义引擎合法输入范围</td><td>范围给太宽 → 首帧慢、显存涨</td></tr><tr><td><strong><code>--optShapes</code></strong></td><td><strong>builder 选 tactic 的依据形状</strong></td><td>设错 → 实测形状上跑的不是最优 kernel</td></tr><tr><td><code>--shapes</code></td><td>本次实际跑的形状</td><td>只有它才决定你测的是哪个形状</td></tr></tbody></table></div>
+<p>关键洞察：<strong>动态引擎在非 opt 形状上的性能一定低于 opt 形状。</strong> 拿 opt 形状的数字当产品指标会偏乐观。正确做法是按产线实际尺寸分布给 <code>--optShapes</code>，并按最常见的几个尺寸分别测。</p>
+<h3>5.2 CUDA 图（默认开启，关闭用于诊断）</h3>
+<p>trtexec 默认先捕获执行上下文 queue 函数的 CUDA 图，之后启动图而不是调用 enqueue。机理与收益估算见第 1.4 节。</p>
+<pre><code class="lang-bash">trtexec --onnx=model.onnx --noCudaGraph</code></pre>
+<p><code>--noCudaGraph</code> 不是"优化开关"，是<strong>诊断开关</strong>：如果关掉后吞吐大幅下降，说明你的负载是 <strong>enqueue-bound</strong>（主机提交开销主导），而不是 GPU 算力受限。此时该做的是增大 batch、加 <code>--infStreams</code>、保留 CUDA 图，而不是优化 kernel。</p>
+<h3>5.3 迭代次数与持续时间</h3>
+<p>默认：预热至少 200 ms，推理至少 10 次迭代或至少 3 秒，取较长者。</p>
+<pre><code class="lang-bash">trtexec --onnx=model.onnx --warmUp=500 --iterations=100 --duration=60</code></pre>
+<p>含义：预热 ≥500 ms，推理 ≥100 次迭代或 ≥60 秒，取较长者。</p>
+<p>要精确控制迭代数（如固定 1000 次）：</p>
+<pre><code class="lang-bash">trtexec --warmUp=0 --duration=0 --iterations=1000</code></pre>
+<p><code>--duration=0</code> 与 <code>--iterations</code> 同时给出时，以迭代次数为准。</p>
+<h3>5.4 真实输入值</h3>
+<p>默认生成随机输入。多数模型性能与数值无关，但<strong>含数据依赖形状的层</strong>（如 <code>NonZero</code>）例外：随机输入产生的输出形状可能与真实输入差一个量级，性能完全不可比。</p>
+<pre><code class="lang-python">import numpy as np
+my_input = np.ones((4, 3, 224, 224), dtype=np.float16)
+my_input.tofile("my_input.bin")</code></pre>
+<pre><code class="lang-bash">trtexec --onnx=vit-quantized.onnx --shapes=input:4x3x224x224 --loadInputs=input:my_input.bin</code></pre>
+<h3>5.5 序列化引擎：编译一次，反复测</h3>
+<h4>5.5.1 一句话结论</h4>
+<p><strong>trtexec 每次启动默认都会重新编译一遍引擎。<code>--saveEngine</code> 把编译结果存成一个文件；<code>--loadEngine</code> 是下次直接读这个文件，跳过编译。</strong></p>
+<p>编译是整条链上最慢的一步：小模型几秒，YOLO 这类几秒到一两分钟，大模型带高优化级别可以到几十分钟。而测速本身只要几秒到一分钟。<strong>不存引擎的代价，就是每次都在为同一份结果重复等待。</strong></p>
+<pre><code class="lang-mermaid">flowchart LR
+    A["best.onnx"] --&gt;|"① 编译（慢）"| B["引擎在内存里"]
+    B --&gt;|"② 测速"| C["吞吐 / 延迟"]
+    B --&gt;|"③ --saveEngine"| D["best_fp16.plan"]
+    D --&gt;|"④ --loadEngine"| E["直接测速&lt;br/&gt;跳过 ①"]
+    E -.-&gt;|"换卡 / 升 TRT / 改模型"| A</code></pre>
+<h4>5.5.2 用盖房子打比方</h4>
+<div class="tw"><table><thead><tr><th>你在做的事</th><th>类比</th><th>trtexec 里对应</th></tr></thead><tbody><tr><td>读 ONNX、编译成引擎</td><td>画图纸、打地基、盖房子</td><td><strong>默认就会做</strong>（没给 <code>--loadEngine</code> 就会做）</td></tr><tr><td>跑测速</td><td>住进去量房子多大、采光如何</td><td><code>--shapes</code> 等测量参数</td></tr><tr><td><code>--saveEngine</code></td><td>把盖好的房子整个搬进仓库</td><td>存成 <code>.plan</code> 文件</td></tr><tr><td><code>--loadEngine</code></td><td>从仓库直接搬出来用</td><td>跳过编译，立刻能测</td></tr><tr><td><code>--timingCacheFile</code></td><td>只存"这家施工队干哪种活最快"的经验笔记</td><td>加快<strong>下一次编译</strong>，不是加快推理</td></tr></tbody></table></div>
+<p>最后一行最容易混，单独在 5.5.5 讲。</p>
+<h4>5.5.3 两条命令就是全部</h4>
+<pre><code class="lang-bash"># 第一次：编译 + 测速 + 存档，三件事一次做完
+trtexec --onnx=best.onnx --fp16 \
+        --shapes=images:1x3x960x960 \
+        --warmUp=500 --iterations=100 --duration=60 \
+        --saveEngine=best_fp16_b1_960.plan
+
+# 之后每一次：只读文件，只测速
+trtexec --loadEngine=best_fp16_b1_960.plan \
+        --warmUp=500 --iterations=500 --duration=120</code></pre>
+<p><code>--loadEngine</code> 之后，<strong>测量参数随便改</strong> —— 预热时长、迭代次数、持续时间、<code>--dumpProfile</code>、<code>--dumpLayerInfo</code>、<code>--infStreams</code>、<code>--noCudaGraph</code> 全都能变，因为这些都是"怎么测"，不涉及"怎么编"。</p>
+<p>只编译不测速（提前给部署机准备好引擎）：</p>
+<pre><code class="lang-bash">trtexec --onnx=best.onnx --fp16 --shapes=images:1x3x960x960 \
+        --skipInference --saveEngine=best_fp16_b1_960.plan</code></pre>
+<p>顺带一条排查命令：<code>--getPlanVersionOnly</code> 可以在不反序列化的前提下读出引擎是用哪个 TensorRT 版本编的（需配合 <code>--loadEngine</code>，只支持 8.6+ 编的引擎）。拿到别人给的 <code>.plan</code>、加载报错时，先跑这条，比猜快得多。</p>
+<h4>5.5.4 存下来的引擎能用多久</h4>
+<p><strong>同一张卡、同一套软件环境、同一个模型 → 可以无限次复用，随时复测。</strong></p>
+<p>只要下面任何一项变了，旧引擎就作废，必须重编：</p>
+<div class="tw"><table><thead><tr><th>变了什么</th><th>旧引擎还能用吗</th><th>原因</th></tr></thead><tbody><tr><td>换 GPU 型号 / 换架构（A10 → L40S）</td><td><strong>不能</strong></td><td>引擎里的 kernel 是为特定 SM 架构编译的</td></tr><tr><td>升 TensorRT 大版本</td><td><strong>不能</strong></td><td>序列化格式与内部实现变了</td></tr><tr><td>换 CUDA / 显卡驱动</td><td><strong>一般不能</strong>（VC 模式有限例外）</td><td>运行时契约变化</td></tr><tr><td>改了 ONNX、改了权重、重训了模型</td><td><strong>不能</strong></td><td>引擎里存的是旧权重和旧图结构</td></tr><tr><td>改了 <code>--min/--opt/--maxShapes</code></td><td><strong>不能</strong></td><td>tactic 是按这些形状选的</td></tr><tr><td>只改 batch 大小（动态引擎范围内）</td><td><strong>能</strong></td><td>这正是动态引擎的意义</td></tr><tr><td>只改预热/迭代/时长/剖析参数</td><td><strong>能</strong></td><td>这些只影响怎么测</td></tr></tbody></table></div>
+<p>一句话：<strong>引擎是"这台机器 + 这版软件 + 这个模型"的产物，不是通用模型文件。</strong> 拷给同事的另一张卡，加载会失败或行为异常。</p>
+<h4>5.5.5 engine 和 timing cache 不是一回事</h4>
+<p>两者都能省时间，省的是<strong>不同阶段</strong>的时间：</p>
+<div class="tw"><table><thead><tr><th></th><th><code>--saveEngine</code></th><th><code>--timingCacheFile</code></th></tr></thead><tbody><tr><td>存的是什么</td><td>编译完成的<strong>最终引擎</strong>（含权重、含 tactic 决策）</td><td>构建期测出的<strong>各 tactic 耗时记录</strong></td></tr><tr><td>省掉哪一步</td><td>整个构建过程</td><td>构建过程中的<strong>穷举测速</strong>那一段</td></tr><tr><td>下次还要编译吗</td><td><strong>不要</strong>，直接加载</td><td><strong>要</strong>，仍会重新构建，只是更快</td></tr><tr><td>用途</td><td>反复测速、交付部署</td><td>换形状/改图后<strong>快速重建</strong></td></tr><tr><td>能否跨机器</td><td>不能（绑架构与版本）</td><td>条件更严，连<strong>时钟频率</strong>都要一致</td></tr></tbody></table></div>
+<p><code>--noCompilationCache</code> 能单独关掉编译缓存（它是 timing cache 的一部分，默认开启），用于排查"缓存导致的构建差异"。</p>
+<h4>5.5.6 六个最容易踩的坑</h4>
+<div class="tw"><table><thead><tr><th>#</th><th>坑</th><th>实际后果</th><th>正确做法</th></tr></thead><tbody><tr><td>1</td><td>以为第二次跑会自动复用上次的编译结果</td><td>每次都白等几分钟，还以为"trtexec 就是这么慢"</td><td>trtexec <strong>没有</strong>跨进程自动复用，必须显式 <code>--loadEngine</code></td></tr><tr><td>2</td><td><code>--loadEngine</code> 同时还给 <code>--onnx</code></td><td>构建阶段已被跳过，ONNX 根本不读；模型改过了也发现不了</td><td>只给 <code>--loadEngine</code>；引擎文件名里带上模型版本或日期</td></tr><tr><td>3</td><td>拿固定形状的引擎去加载别的形状</td><td>报 shape mismatch，或直接构建期就拒绝了</td><td>要一个引擎跑多形状，构建时就给 <code>--minShapes/--optShapes/--maxShapes</code></td></tr><tr><td>4</td><td>把 <code>.plan</code> 拷到另一台机器 / 另一张卡</td><td>加载失败，或精度异常</td><td>在目标机上重新编译；这本来就不是可移植格式</td></tr><tr><td>5</td><td>加载 INT8 引擎时还去找校准文件</td><td>找不到就以为流程断了</td><td>scale 已写进引擎；<strong>只有重编时才需要</strong> <code>--calib</code></td></tr><tr><td>6</td><td>用旧引擎测"新改的模型"</td><td>得到的是旧模型的数字，结论全错</td><td>引擎文件名带档位 + 形状 + 日期，如 <code>best_fp16_b1_960_1113.plan</code></td></tr></tbody></table></div>
+<h4>5.5.7 推荐的分档缓存做法</h4>
+<p>一个档位一个文件，文件名把"精度 + 形状 + 日期"写进去，既不会互相覆盖，也不容易拿错：</p>
+<pre><code class="lang-bash"># 四档阶梯各存一份（对应第 10 节 Step 1）
+trtexec --onnx=best.onnx            --shapes=images:1x3x960x960 --saveEngine=best_tf32_b1_960.plan
+trtexec --onnx=best.onnx --noTF32   --shapes=images:1x3x960x960 --saveEngine=best_fp32_b1_960.plan
+trtexec --onnx=best.onnx --fp16     --shapes=images:1x3x960x960 --saveEngine=best_fp16_b1_960.plan
+trtexec --onnx=best_q.onnx --fp16   --shapes=images:1x3x960x960 --saveEngine=best_fp8q_b1_960.plan</code></pre>
+<p>之后所有复测、<code>--noCudaGraph</code> 对照、<code>--dumpProfile</code> 拆层、换采样窗口重跑，全部走 <code>--loadEngine</code>，<strong>不再重复付编译成本</strong>。这样"多测几轮取中位数"才真的做得起来——否则每次重编几分钟，谁都会只测一轮就收工。</p>
+<p>还有一个额外好处：引擎文件一旦固定，<strong>测量时的变量就只剩环境和采样参数</strong>，回归对比才有意义。</p>
+<h3>5.6 timing cache</h3>
+<pre><code class="lang-bash">trtexec --onnx=model.onnx --timingCacheFile=model.timing.cache --saveEngine=model.engine</code></pre>
+<p>timing cache 保存 tactic 选择的实测结果，复用可跳过穷举。<strong>复用条件严格</strong>：匹配的硬件与软件配置，包括 CUDA 版本、TensorRT 版本、GPU 型号<strong>和时钟频率</strong>。频率也影响，是因为 tactic 的实测耗时本身与频率相关。</p>
+<p>与 <code>--saveEngine</code> 的分工见 5.5.5：timing cache 只让"下次编译更快"，engine 让"下次根本不用编译"。两者可以同时用——先用引擎缓存命中就不必构建，缓存都没命中时才轮到 timing cache 发挥作用。</p>
+<hr>
+<h2 id="s7">6. trtexec 常用 flag 速查</h2>
+<p>一次调用最多两个阶段：<strong>构建</strong>（把输入模型编译成引擎）与<strong>推理</strong>（跑引擎报指标）。<code>--loadEngine</code> 跳过构建，<code>--skipInference</code> 跳过推理。少数标志（<code>--dumpLayerInfo</code>、<code>--dynamicPlugins</code>、<code>--profilingVerbosity</code>、<code>--verbose</code>）两个阶段都出现但行为不同。完整列表用 <code>trtexec --help</code>。</p>
+<h3>6.1 构建阶段</h3>
+<div class="tw"><table><thead><tr><th>标志</th><th>作用</th></tr></thead><tbody><tr><td><code>--onnx=&lt;file&gt;</code></td><td>输入 ONNX 模型</td></tr><tr><td><code>--minShapes</code> / <code>--optShapes</code> / <code>--maxShapes</code></td><td>动态形状范围（仅 ONNX 输入需要）</td></tr><tr><td><code>--saveEngine=&lt;file&gt;</code></td><td>保存引擎</td></tr><tr><td><code>--timingCacheFile=&lt;file&gt;</code></td><td>加载/保存时序缓存</td></tr><tr><td><code>--builderOptimizationLevel=N</code></td><td>构建优化级别，越高允许 TRT 花更多时间尝试更多优化</td></tr><tr><td><code>--memPoolSize=&lt;pool_spec&gt;</code></td><td>工作空间与 DLA 内存池上限，池类型：<code>workspace</code> / <code>dlaSRAM</code> / <code>dlaLocalDRAM</code> / <code>dlaGlobalDRAM</code> / <code>tacticSharedMem</code></td></tr><tr><td><code>--monitorMemory</code></td><td>打印构建阶段主机与设备内存占用（大 ONNX 调主机内存时用）</td></tr><tr><td><code>--noTF32</code></td><td>禁用 TF32</td></tr><tr><td>`--sparsity=disable</td><td>enable`</td></tr><tr><td>`--profilingVerbosity=layer_names_only</td><td>detailed</td></tr><tr><td><code>--markDebug=&lt;tensor_list&gt;</code> / <code>--markUnfusedTensorsAsDebugTensors</code></td><td>标记调试张量（后续 <code>--saveDebugTensors</code> 用）</td></tr><tr><td><code>--maxAuxStreams=N</code></td><td>每推理流最大辅助流数，让可并行的 kernel 并行，代价是内存增加；<code>0</code> 为最大化并行</td></tr><tr><td><code>--versionCompatible</code> / <code>--vc</code></td><td>版本兼容模式，仅支持显式 batch</td></tr><tr><td><code>--stripWeights</code></td><td>从 plan 中去掉权重（配合 refit 使用）</td></tr><tr><td><code>--tempdir=&lt;dir&gt;</code> / <code>--tempfileControls=...</code></td><td>临时文件目录与策略，如 <code>in_memory:allow,temporary:deny</code></td></tr><tr><td><code>--allowWeightStreaming</code> / <code>--weightStreamingBudget</code></td><td>权重流式加载（需强类型网络，11.0.0 起为默认）；<strong>会显著增加延迟</strong>，须实测后按需设预算</td></tr><tr><td><code>--skipInference</code></td><td>只构建不推理</td></tr></tbody></table></div>
+<h3>6.2 推理阶段</h3>
+<div class="tw"><table><thead><tr><th>标志</th><th>作用</th></tr></thead><tbody><tr><td><code>--loadEngine=&lt;file&gt;</code></td><td>从 plan 加载，而不是从 ONNX 构建</td></tr><tr><td><code>--shapes=&lt;shapes&gt;</code></td><td>推理形状</td></tr><tr><td><code>--loadInputs=&lt;specs&gt;</code></td><td>从文件读输入值，默认随机</td></tr><tr><td><code>--includeDataTransfers</code></td><td><strong>开启 H2D/D2H 测量</strong>（11.0.0+ 默认已排除，<code>--noDataTransfers</code> 变为 no-op）</td></tr><tr><td><code>--noCudaGraph</code></td><td>禁用 CUDA 图（诊断 enqueue-bound 用）</td></tr><tr><td><code>--dumpProfile</code> / <code>--exportProfile=&lt;file&gt;</code></td><td>打印/导出每层性能剖析</td></tr><tr><td><code>--dumpLayerInfo</code> / <code>--exportLayerInfo=&lt;file&gt;</code></td><td>打印/导出引擎层信息</td></tr><tr><td><code>--warmUp=&lt;ms&gt;</code> / <code>--duration=&lt;s&gt;</code> / <code>--iterations=&lt;N&gt;</code></td><td>预热时长、最短时长、最小迭代数</td></tr><tr><td><code>--infStreams=&lt;N&gt;</code></td><td>交叉推理多流，测并行推理吞吐</td></tr><tr><td>`--allocationStrategy=static</td><td>profile</td></tr><tr><td>`--useRuntime=full</td><td>lean</td></tr><tr><td><code>--leanDLLPath=&lt;file&gt;</code></td><td>外部精简运行时 DLL 路径</td></tr><tr><td><code>--noSpinWait</code></td><td>禁用 GPU 事件自旋等待：延迟测量更不稳定，但 CPU 占用与功耗更低</td></tr><tr><td><code>--saveDebugTensors</code> / <code>--saveAllDebugTensors</code></td><td>保存构建期标记的调试张量（支持 summary / npy / 字符串 / raw）</td></tr><tr><td><code>--dynamicPlugins=&lt;file&gt;</code></td><td>引擎未内嵌插件时动态加载</td></tr></tbody></table></div>
+<h3>6.3 四个容易被误用的</h3>
+<div class="tw"><table><thead><tr><th>标志</th><th>真正的用途</th><th>误用方式</th></tr></thead><tbody><tr><td><code>--includeDataTransfers</code></td><td>补回 11.x 已默认排除的传输测量</td><td>以为它是"加速选项"</td></tr><tr><td><code>--noCudaGraph</code></td><td>诊断是否 enqueue-bound</td><td>把它当性能优化开关</td></tr><tr><td><code>--noSpinWait</code></td><td>省 CPU / 省电</td><td>用它测延迟，得到偏大的数字</td></tr><tr><td><code>--allocationStrategy=runtime</code></td><td>降显存峰值</td><td>以为能提速（它是分配算法，不是性能优化）</td></tr></tbody></table></div>
+<p>另有一个不是"误用"而是"漏用"的：<strong><code>--saveEngine</code> / <code>--loadEngine</code></strong>。它们不影响任何精度与性能数字，只影响你等多久——属于工程效率项，见第 5.5 节。</p>
+<hr>
+<h2 id="s8">7. 高级测量技术：三种自己动手的定时（附作用说明）</h2>
+<p><code>trtexec</code> 只回答"引擎能跑多快"。一旦你要回答下面三个问题，它就不够了：</p>
+<div class="tw"><table><thead><tr><th>你想知道</th><th>trtexec 为什么答不了</th><th>该用哪个</th></tr></thead><tbody><tr><td>用户实际等多久？</td><td>不含前后处理，默认也不含传输</td><td>墙钟定时 <code>std::chrono</code></td></tr><tr><td>GPU 真正算了多久？</td><td>它的数字里混了 CUDA Graph、预排队、长窗口等装置</td><td>CUDA 事件</td></tr><tr><td>显存峰值多少、会不会超？</td><td><code>--monitorMemory</code> 只覆盖构建期，且对推理期无感</td><td>内存跟踪 <code>IGpuAllocator</code></td></tr></tbody></table></div>
+<p>三者是<strong>三个不同维度</strong>，不是三个替代品：一个是主机侧的时间，一个是设备侧的时间，一个是空间。下面逐个说清"它到底在测什么、代码怎么写、哪里会错"。</p>
+<p>先说总览：</p>
+<div class="tw"><table style="min-width:690px"><thead><tr><th>技术</th><th>测的是</th><th>时钟位置</th><th>含主机开销</th><th>回答的问题</th></tr></thead><tbody><tr><td>墙钟 <code>std::chrono</code></td><td>从函数入口到出口</td><td>主机侧</td><td><strong>含</strong></td><td>用户体验到的延迟</td></tr><tr><td><strong>CUDA 事件</strong></td><td>两个 GPU 时间戳之间</td><td>设备侧</td><td><strong>不含</strong>（但仍含 GPU 空转）</td><td>引擎/流真正消耗的 GPU 时间</td></tr><tr><td><code>IGpuAllocator</code></td><td>分配与释放行为</td><td>旁路记账</td><td>—</td><td>显存峰值、分配次数</td></tr></tbody></table></div>
+<hr>
+<h3>7.1 墙钟定时 <code>std::chrono</code>：回答"用户等多久"</h3>
+<p><strong>作用</strong>：在主机侧量一段代码从进到出的真实耗时。凡是"业务整链"、"这一段到底花了多少毫秒"的问题都归它。它的数字最贴近用户感知，也最脏——里面混着操作系统调度、内存分配、同步等待、数据传输。</p>
+<p><strong>适用</strong>：端到端 SLA、前后处理占比、多线程流水线的整体时延。</p>
+<pre><code class="lang-cpp">#include &lt;chrono&gt;
+#include &lt;algorithm&gt;
+
+using clk = std::chrono::steady_clock;   // 关键：必须用 steady_clock
+
+auto t0 = clk::now();
+preprocess(h_in, d_in, stream);
+context-&gt;enqueueV3(stream);
+postprocess(d_out, h_out, stream);
+cudaStreamSynchronize(stream);           // 必须等 GPU 真的做完
+auto t1 = clk::now();
+
+double ms = std::chrono::duration&lt;double, std::milli&gt;(t1 - t0).count();</code></pre>
+<p><strong>五处必须做对</strong>：</p>
+<div class="tw"><table><thead><tr><th>#</th><th>要点</th><th>做错的后果</th></tr></thead><tbody><tr><td>1</td><td>用 <code>steady_clock</code>，<strong>不要</strong> <code>system_clock</code></td><td>系统时间被 NTP 校准，测出负数或跳变</td></tr><tr><td>2</td><td>必须 <code>synchronize</code> 之后才取结束时间</td><td>只测到"提交完成"，不是"计算完成"，数字偏小好几倍</td></tr><tr><td>3</td><td>分段打点，不要只打首尾</td><td>拿到 45 ms 却不知是引擎慢还是后处理慢</td></tr><tr><td>4</td><td>单次无意义，至少 100 次取中位数 + p95</td><td>主机侧抖动是 µs 到 ms 级，单次数据不可复现</td></tr><tr><td>5</td><td>计时区间内不要做日志、I/O、首次内存分配</td><td>惰性初始化与磁盘写入会被算进"推理时间"</td></tr></tbody></table></div>
+<p><strong>分段打点的最小写法</strong>（这一步比计时本身更重要）：</p>
+<pre><code class="lang-cpp">auto t0 = clk::now();   preprocess(...);   auto t1 = clk::now();
+auto t2 = clk::now();   infer(...);        auto t3 = clk::now();
+auto t4 = clk::now();   postprocess(...);  auto t5 = clk::now();
+// pre = t1-t0, inf = t3-t2, post = t5-t4, total = t5-t0</code></pre>
+<p>四个数字一出来，"该优化哪一段"就不用猜了。检测类任务常见分布是预处理 10~25%、推理 40~60%、后处理（解码 + NMS）15~30%。</p>
+<p><strong>一条快速判读</strong>：拿 <code>chrono</code> 的结果和后面 <code>cudaEvent</code> 的结果一比——</p>
+<ul><li>两者接近 → 你的流水线没有重叠，主机提交慢或传输慢，GPU 有一半时间在等；</li><li><code>chrono</code> 明显更大 → 差值就是主机侧 + 传输成本，去查第 9.5 节的 PCIe 与页锁定内存。</li></ul>
+<p>如果已经有 Nsight Systems，用 <code>nvtxRangePush("pre")</code> 把每段包起来，时间线里能直接和 kernel 对齐，比读日志直观。</p>
+<hr>
+<h3>7.2 CUDA 事件：回答"GPU 真正算了多久"</h3>
+<p><strong>作用</strong>：把主机侧的磨蹭全部排除，只留 GPU 时间线上的消耗。做"模型 A 比模型 B 快多少"、"FP16 比 TF32 快多少"这类<strong>同口径对比</strong>时，它是自写代码里的正确选择。</p>
+<p><strong>原理（一句话）</strong>：<code>cudaEventRecord</code> 是往<strong>流里插一个记号</strong>，GPU 执行到这个记号才打时间戳。所以两个记号之间的跨度，是 GPU 时间轴上的跨度——主机在自己的线程里干了什么，只要没让 GPU 饿着，都不算进去。</p>
+<p><strong>完整骨架</strong>（含预热与多轮统计，可直接改写使用）：</p>
+<pre><code class="lang-cpp">cudaEvent_t start, stop;
+cudaEventCreate(&amp;start);
+cudaEventCreate(&amp;stop);
+
+// ① 预热：让 tactic、显存池、惰性初始化都就位
+for (int i = 0; i &lt; 10; ++i) context-&gt;enqueueV3(stream);
+cudaStreamSynchronize(stream);
+
+// ② 逐帧测量：事件对象复用，不要放进循环里 create/destroy
+const int N = 100;
+std::vector&lt;float&gt; samples(N);
+for (int i = 0; i &lt; N; ++i) {
+    cudaEventRecord(start, stream);
+    context-&gt;enqueueV3(stream);
+    cudaEventRecord(stop, stream);
+    cudaEventSynchronize(stop);            // 取时间前必须等这个事件
+    cudaEventElapsedTime(&amp;samples[i], start, stop);
+}
+
+cudaEventDestroy(start);
+cudaEventDestroy(stop);
+// 对 samples 排序取中位数与 p95，不要只报平均值
+
+// ③ 测吞吐时改用这个口径：不逐帧同步，总迭代数 ÷ 总墙钟
+auto t0 = clk::now();
+for (int i = 0; i &lt; N; ++i) context-&gt;enqueueV3(stream);
+cudaStreamSynchronize(stream);
+double qps = N / std::chrono::duration&lt;double&gt;(clk::now() - t0).count();</code></pre>
+<p><strong>五处必须做对</strong>：</p>
+<div class="tw"><table><thead><tr><th>#</th><th>要点</th><th>做错的后果</th></tr></thead><tbody><tr><td>1</td><td>两个事件记在<strong>同一个流</strong>上</td><td>跨流 elapsedTime 无意义，甚至报错</td></tr><tr><td>2</td><td><code>cudaEventSynchronize(stop)</code> 之后才取时间</td><td>读到未完成的工作，数值偏小</td></tr><tr><td>3</td><td>事件对象在循环外创建、循环内复用</td><td><code>cudaEventCreate</code> 自身有开销，且可能隐式同步</td></tr><tr><td>4</td><td><strong>先预热再计时</strong></td><td>首轮含 context/tactic 加载，能差数倍</td></tr><tr><td>5</td><td>测延迟才逐帧同步；测吞吐不逐帧同步</td><td>否则测到的是"同步开销"，不是吞吐</td></tr></tbody></table></div>
+<p><strong>精度限制</strong>：事件分辨率约 <strong>0.5 µs</strong>。单次 &lt;10 µs 的 kernel 相对误差可达 5~10%，要么把 record 对包在 N 次循环外、要么多次取中位。</p>
+<p><strong>一个必须记住的语义边界</strong>：CUDA 事件排除了主机开销，但<strong>没有排除 GPU 空转</strong>。如果流在等 H2D 拷贝完成，那段等待也在两个记号之间，照样算进"GPU 时间"。想区分"在算"和"在等"，只能上 Nsight Systems 看时间线（第 8 节）。</p>
+<blockquote><p>与 trtexec 的口径差：trtexec 用长窗口 + 预排队 + <strong>CUDA Graph</strong>，你这段代码是单帧 record + 逐轮同步 + 裸 enqueue。所以即便都是"GPU 时间"，你的数字仍会偏大。<strong>同口径 ≠ 同装置</strong>，差异归属见第 1.5 节。</p></blockquote>
+<hr>
+<h3>7.3 内存跟踪 <code>IGpuAllocator</code>：回答"显存峰值多少"</h3>
+<p><strong>作用</strong>：显存是和时间并行的第二个验收维度。延迟再漂亮，显存超了照样上不了产线、上不了 Jetson。自定义分配器能在<strong>不轮询 <code>nvidia-smi</code></strong> 的前提下，精确拿到三件事：当前占用、<strong>峰值占用</strong>、分配次数。</p>
+<p><strong>原理</strong>：TensorRT 创建引擎、创建执行上下文、跑推理时，所有显存都向一个"分配器"申请。默认分配器直接调 <code>cudaMalloc</code>。你可以塞一个自己的进去，在 <code>allocate</code> / <code>deallocate</code> 里记账——因为每一笔申请都经过你的代码，账自然是准的。</p>
+<pre><code class="lang-cpp">class TrackingAllocator : public nvinfer1::IGpuAllocator {
+public:
+    void* allocate(uint64_t size, uint64_t alignment, uint32_t /*flags*/) noexcept override {
+        void* p = nullptr;
+        if (cudaMalloc(&amp;p, size) != cudaSuccess) return nullptr;
+        std::lock_guard&lt;std::mutex&gt; lk(mMutex);
+        mSize[p] = size;                       // 记下 ptr→size，deallocate 时才知道减多少
+        mCurrent += size;
+        mPeak = std::max(mPeak, mCurrent);
+        ++mCount;
+        return p;
+    }
+
+    bool deallocate(void* p) noexcept override {
+        {
+            std::lock_guard&lt;std::mutex&gt; lk(mMutex);
+            auto it = mSize.find(p);
+            if (it != mSize.end()) { mCurrent -= it-&gt;second; mSize.erase(it); }
+        }
+        return cudaFree(p) == cudaSuccess;
+    }
+
+    uint64_t peak()    const { return mPeak; }     // 峰值
+    uint64_t current() const { return mCurrent; }  // 当前
+    uint64_t count()   const { return mCount; }    // 分配次数
+
+private:
+    std::mutex mMutex;
+    std::unordered_map&lt;void*, uint64_t&gt; mSize;
+    uint64_t mCurrent{0}, mPeak{0}, mCount{0};
+};</code></pre>
+<pre><code class="lang-cpp">TrackingAllocator alloc;
+runtime-&gt;setGpuAllocator(&amp;alloc);   // 必须在反序列化引擎 / 创建 context 之前
+// ... 跑推理 ...
+std::cout &lt;&lt; "peak = " &lt;&lt; alloc.peak() / 1024.0 / 1024.0 &lt;&lt; " MiB"
+          &lt;&lt; ", allocs = " &lt;&lt; alloc.count() &lt;&lt; "\n";</code></pre>
+<p><strong>四处必须注意</strong>：</p>
+<div class="tw"><table><thead><tr><th>#</th><th>要点</th><th>做错的后果</th></tr></thead><tbody><tr><td>1</td><td><code>setGpuAllocator</code> 在创建 engine/context <strong>之前</strong>调用</td><td>顺序反了，统计恒为 0，还以为"不占显存"</td></tr><tr><td>2</td><td><code>deallocate</code> <strong>拿不到 size</strong>，必须自己记 <code>ptr → size</code></td><td>减不回去，<code>mCurrent</code> 只增不减，峰值虚高</td></tr><tr><td>3</td><td>加锁（构建期可能多线程分配）</td><td>计数错乱，偶尔崩</td></tr><tr><td>4</td><td>版本差异：TensorRT 10 起引入 <code>IAllocator</code>，<code>IGpuAllocator</code> 逐步弃用</td><td>11.x 上按本地头文件选基类；接口语义一致</td></tr></tbody></table></div>
+<p><strong>与替代方案的取舍</strong>：</p>
+<div class="tw"><table><thead><tr><th>方法</th><th>精度</th><th>代价</th></tr></thead><tbody><tr><td><strong>自定义 allocator</strong></td><td>最准，能拿到峰值与分配次数</td><td>要写代码，绑进应用</td></tr><tr><td><code>cudaMemGetInfo</code> 前后差值</td><td>粗（含驱动缓存、其他进程）</td><td>一行代码</td></tr><tr><td><code>nvidia-smi</code> 轮询</td><td>更粗（采样间隔会错过峰值）</td><td>外部脚本</td></tr><tr><td><code>trtexec --monitorMemory</code></td><td>只覆盖<strong>构建期</strong></td><td>免费，但测不到推理期</td></tr></tbody></table></div>
+<p><strong>一条实用推论</strong>：如果 <code>count()</code> 在稳态推理中还在持续增长，说明每帧都在分配释放显存——这是延迟抖动的常见根因（<code>cudaMalloc</code> 是同步调用，会造成串行化）。正确做法是把输入输出缓冲预先分配好、循环复用。</p>
+<hr>
+<h3>7.4 三者合起来用：差额分解法</h3>
+<p>单独用任何一个都只能得到一个孤立的数。合起来用，一次就能把"端到端 45 ms 里谁占多少"拆干净：</p>
+<pre><code class="lang-cpp">// 四个主机侧时间戳 + 一对 GPU 事件
+auto t0   = clk::now();
+preprocess(h_in, d_in, stream);        // letterbox / 归一化 / H2D 入队
+auto tPre = clk::now();
+
+cudaEventRecord(evStart, stream);
+context-&gt;enqueueV3(stream);            // 只提交，不阻塞
+cudaEventRecord(evStop, stream);
+auto tInf = clk::now();
+
+postprocess(d_out, h_out, stream);     // D2H / 解码 / NMS
+cudaStreamSynchronize(stream);         // 整链只等一次
+auto tEnd = clk::now();
+
+float gpuMs = 0.f;
+cudaEventElapsedTime(&amp;gpuMs, evStart, evStop);</code></pre>
+<p>由这几个时间戳得到五段，其中<strong>同一个"引擎段"有两个视角</strong>，这个差值本身就是信息：</p>
+<div class="tw"><table><thead><tr><th>段</th><th>算法</th><th>口径</th><th>含义</th></tr></thead><tbody><tr><td>前端</td><td><code>tPre − t0</code></td><td>主机侧</td><td>预处理 + H2D 提交</td></tr><tr><td><strong>引擎（GPU 视角）</strong></td><td><code>evStop − evStart</code></td><td><strong>设备侧</strong></td><td>纯 forward，<strong>与 trtexec 的 GPU Compute Time 同口径</strong></td></tr><tr><td>引擎（主机视角）</td><td><code>tInf − tPre</code></td><td>主机侧</td><td>提交 <code>enqueueV3</code> 花了多久</td></tr><tr><td>后端</td><td><code>tEnd − tInf</code></td><td>主机侧</td><td>D2H + 后处理</td></tr><tr><td>端到端</td><td><code>tEnd − t0</code></td><td>主机侧</td><td>用户实际等待</td></tr></tbody></table></div>
+<p>判读规则：</p>
+<ul><li><strong>引擎 GPU 段占 70% 以上</strong> → 优化方向在模型、精度、引擎参数，继续用 trtexec 迭代；</li><li><strong>前后端合计占 40% 以上</strong> → 优化空间在你的代码里，trtexec 再快也换不来收益。检测模型（letterbox + 解码 + NMS）常是这种情况；</li><li><strong>主机视角 − GPU 视角明显为正</strong> → 主机提交比 GPU 计算还慢，你的应用自己是 enqueue-bound，和第 9.6 节是同一个病，对策也相同（加大 batch、CUDA Graph、减少每帧同步）；</li><li><strong>端到端明显小于各段之和</strong> → 多线程或多流有重叠，任何单段数字都会高估实际耗时；</li><li><strong>端到端明显大于各段之和</strong> → 中间有未计时的排队、等锁或线程切换，去 Nsight Systems 看时间线空洞。</li></ul>
+<p>分配器在整段流程里挂着即可，不参与时间计算，但能同时回答"显存峰值有没有随批大小线性增长"。</p>
+<hr>
+<h3>7.5 与 trtexec 的口径对照（避免拿两个不同东西相减）</h3>
+<div class="tw"><table><thead><tr><th>你的测量</th><th>最接近 trtexec 的哪个数</th><th>能否直接相减</th></tr></thead><tbody><tr><td><code>cudaEvent</code> 包 <code>enqueueV3</code></td><td>GPU Compute Time</td><td><strong>可以</strong>（同层同口径，但仍差装置：Graph / 预排队）</td></tr><tr><td><code>chrono</code> 包整链</td><td>无对应项</td><td>不能</td></tr><tr><td><code>chrono</code> 包 pre + infer + post</td><td>无对应项（比 Latency 还多了前后处理）</td><td>不能</td></tr><tr><td><code>chrono</code> 包 H2D + infer + D2H</td><td>Latency（需 <code>--includeDataTransfers</code>）</td><td>不能直接减，差的正是 Graph 与预排队</td></tr><tr><td>显存峰值</td><td><code>--monitorMemory</code>（仅构建期）</td><td>维度不同，不可比</td></tr></tbody></table></div>
+<p>三条容易忽略的口径差：trtexec 默认开 CUDA Graph、提前排队、长窗口取中位。你的代码是单帧、逐轮同步、裸 enqueue。<strong>所以"我的 cudaEvent 比 trtexec 慢 1.5 ms"通常不是工具不准，而是装置不同</strong>——这一条在第 1.5 节有完整的七源归因表。</p>
+<hr>
+<h2 id="s9">8. 性能分析工具选型</h2>
+<p>端到端数字告诉你快不快，不告诉你时间花在哪。分层拆解要靠工具：</p>
+<div class="tw"><table><thead><tr><th>工具</th><th>粒度</th><th>什么时候用</th></tr></thead><tbody><tr><td>TensorRT 内置剖析器</td><td>每引擎层（融合后）的时序</td><td>快速、就地的分析，不用装额外工具</td></tr><tr><td>Nsight DL Designer</td><td>每引擎层时序，并关联到起始 ONNX 节点</td><td>正在改 ONNX 模型，需要 GUI 把 TRT 层、精度、时序映射回源图</td></tr><tr><td><strong>NVIDIA Nsight Systems</strong></td><td>每 CUDA kernel 时序、GPU/CPU 时间线、NVTX 范围</td><td>要看 kernel 启动、流并发、H2D/D2H，或分析器看不到的东西（循环、联合优化子图、其他进程）</td></tr><tr><td>DLA 剖析</td><td>每 DLA 任务时序 + GPU 回退 kernel</td><td>引擎跑在 DLA 上，要看 DLA 提交、GPU reformat 回退的交互</td></tr></tbody></table></div>
+<p><strong>标准工作流</strong>：</p>
+<pre><code>trtexec --dumpProfile        → 找出最贵的引擎层
+      ↓
+Nsight DL Designer           → 该层对应哪些源节点（改模型时用）
+      ↓
+Nsight Systems               → 该层为什么贵：kernel 并行度、流、传输、空洞</code></pre>
+<p>顺序不能反。直接上 Nsight Systems 会被几千个 kernel 淹没，没有入口。</p>
+<hr>
+<h2 id="s10">9. 硬件与软件环境</h2>
+<p>一个性能数字的可信度，不超过它被采集时的环境。同一个 engine 在同一张卡上，一次锁频、一次浮动，能差几十个百分点。官方把这节分成三组，全部是"会系统性偏移测量结果"的因素。</p>
+<h3>9.1 采集基线：每次基准都要留档</h3>
+<pre><code class="lang-bash">nvidia-smi -q                  # 完整静态信息：型号、驱动、CUDA、显存、功耗上限
+nvidia-smi dmon                # 实时：时钟、功耗、温度、利用率</code></pre>
+<p>这两条命令的输出必须和基准数据一起存档。<strong>没有环境指纹的性能数字等于没有数字</strong>，因为无法复核、无法跨机器比较、无法解释回归。</p>
+<h3>9.2 时钟：锁定还是浮动</h3>
+<div class="tw"><table><thead><tr><th>模式</th><th>适用</th><th>做法</th></tr></thead><tbody><tr><td>锁频</td><td>确定性比较、A/B 两档对比、跨天复现</td><td><code>nvidia-smi -lgc &lt;min&gt;,&lt;max&gt;</code> 固定图形时钟</td></tr><tr><td>浮动</td><td>看峰值性能、真实使用场景</td><td>不干预，但必须监控并记录实际频率</td></tr></tbody></table></div>
+<p>测"哪个方案更快"必须锁频；测"实际能跑多快"可以浮动，但要说明。两者混用是最常见的不可复现来源。</p>
+<h3>9.3 功耗与节流</h3>
+<p>功率受限的卡（T4 70W、A2 等）在短窗口内会给出虚高的吞吐：初始 boost 阶段跑得快，持续跑就掉到功耗墙。<strong>短窗口数据对这类卡完全不可用。</strong></p>
+<p>对策：用足够长的 <code>--duration</code>（≥30 秒），报告稳定段的数字，并附上 <code>dmon</code> 里的功耗曲线。</p>
+<h3>9.4 温度与热节流</h3>
+<p>约 85°C 触发热节流。被动散热卡、风道设计差的机箱、多卡密集部署都会提前撞墙。</p>
+<p>实操：</p>
+<ul><li>测前记录空闲温度，测中每 5 秒采一次</li><li>多档对比要<strong>交替跑</strong>（A→B→A→B），不要 A 跑完再跑 B —— 后者会让先跑的占便宜、后跑的在降频状态下测</li><li>出现温度单调上升且延迟同步上升，说明数据已被污染，需降负载或改善散热重测</li></ul>
+<h3>9.5 H2D/D2H 与 PCIe</h3>
+<div class="tw"><table><thead><tr><th>因素</th><th>影响</th><th>处理</th></tr></thead><tbody><tr><td>PCIe 代数与通道数（x16 vs x4）</td><td>传输带宽差数倍</td><td>记录 <code>nvidia-smi -q</code> 里的 link width/gen</td></tr><tr><td>页锁定内存（pinned memory）</td><td>非锁页要走暂存缓冲，带宽腰斩</td><td>主机缓冲用 <code>cudaHostAlloc</code></td></tr><tr><td>NUMA 位置</td><td>跨 socket 访问增加延迟</td><td>绑核到 GPU 同侧 NUMA 节点</td></tr><tr><td>传输是否计入测量</td><td>11.x 默认不计</td><td>端到端口径加 <code>--includeDataTransfers</code></td></tr></tbody></table></div>
+<p>小模型 + 大输入的场景里，传输常是主要成本，只测 kernel 会得出乐观结论。</p>
+<h3>9.6 enqueue-bound 工作负载与 CUDA 图</h3>
+<p>判据：<code>Enqueue Time</code> 接近或超过 <code>GPU Compute Time</code>。此时瓶颈在 CPU 提交，不在 GPU。</p>
+<p>依次尝试：增大 batch → 保留 CUDA 图（默认已开）→ <code>--infStreams</code> 多流 → 应用侧改用 <code>cudaGraphLaunch</code> 或减少每轮同步。这时候去优化 kernel 是白费力气。</p>
+<p>注意判据的适用范围：<code>--noCudaGraph</code> 后吞吐大跌，只能证明<strong>在 trtexec 的负载形态下</strong>是 enqueue-bound。你的应用里若每帧还有几十毫秒的前处理，主机时间已被占满，CUDA Graph 的边际收益会小得多。</p>
+<h3>9.7 驱动模式（Windows）</h3>
+<p>Windows 上专用推理 GPU 建议 <strong>TCC 模式</strong>：没有显示驱动参与、上下文切换开销低、时序更稳。WDDM 模式下会受桌面合成、其他进程抢占影响。</p>
+<h3>9.8 同步模式</h3>
+<div class="tw"><table><thead><tr><th>模式</th><th>特点</th><th>何时用</th></tr></thead><tbody><tr><td>自旋等待（spin wait，默认）</td><td>延迟更低更稳定</td><td>测延迟、低延迟服务</td></tr><tr><td>阻塞/让出（blocking sync）</td><td>CPU 占用与功耗更低，延迟测量抖动更大</td><td>省电、共享机器、不敏感场景</td></tr></tbody></table></div>
+<p><code>--noSpinWait</code> 切换。<strong>不要用 <code>--noSpinWait</code> 的数据去比较延迟</strong>，它天然偏大且不稳。</p>
+<hr>
+<h2 id="s11">10. 一套可复现的基准协议</h2>
+<p>把上面所有内容压成可执行流程。</p>
+<h3>Step 0：采集环境指纹（每台机器一次，每次实验一句话）</h3>
+<pre><code class="lang-bash">nvidia-smi -q &gt; env_$(date +%F).txt
+nvidia-smi --query-gpu=name,compute_cap,driver_version,memory.total,power.limit --format=csv
+trtexec --help | head -5     # 记录 TRT 版本
+python -c "import onnx, torch; print(onnx.__version__, torch.__version__)"</code></pre>
+<h3>Step 1：四档精度阶梯（缺一档就无法归因）</h3>
+<div class="tw"><table><thead><tr><th>档</th><th>命令</th><th>意义</th></tr></thead><tbody><tr><td>① 严格 FP32</td><td><code>--noTF32</code></td><td>与论文/框架基线可比</td></tr><tr><td>② FP32+TF32</td><td>默认</td><td>真实默认基线（你的 4.49ms 在这一档）</td></tr><tr><td>③ FP16</td><td><code>--fp16</code></td><td><strong>量化对比的正确基准</strong>（官方示例也用它）</td></tr><tr><td>④ 量化</td><td><code>--int8 --calib</code> 或 QDQ onnx</td><td>加速档</td></tr></tbody></table></div>
+<h3>Step 2：固定口径</h3>
+<pre><code class="lang-bash"># 每一档都用同一套参数，只改精度
+trtexec --onnx=model.onnx \
+        --shapes=input:1x3x640x640 \
+        --warmUp=500 --iterations=100 --duration=60 \
+        --dumpProfile --dumpLayerInfo \
+        --saveEngine=model_&lt;档位&gt;.plan</code></pre>
+<p>锁频后再跑；每档之间交替顺序；每档跑三轮取中位数。若要报应用侧数字，用 <code>--noCudaGraph</code> 再跑一次，把两个值都留下——差值就是 CUDA Graph 在你这个模型上的贡献。</p>
+<p><strong>上面这条命令只跑一次，用来编译并存档。之后的三轮、交替、<code>--noCudaGraph</code> 对照、换采样窗口重测，全部换成加载引擎：</strong></p>
+<pre><code class="lang-bash">trtexec --loadEngine=model_fp16.plan \
+        --warmUp=500 --iterations=100 --duration=60 \
+        --noCudaGraph --dumpProfile</code></pre>
+<p>这样重测不再付编译成本，"三轮取中位"才真做得起来。引擎一旦固定，剩下的变量就只有环境和采样参数（详见第 5.5 节）。</p>
+<h3>Step 3：交叉验证</h3>
+<div class="tw"><table><thead><tr><th>检查</th><th>方法</th><th>通过标准</th></tr></thead><tbody><tr><td>数字自洽</td><td>吞吐 × 延迟 是否 ≈1000</td><td>远大于 1000 说明有流水，需分开报</td></tr><tr><td>GPU 是否打满</td><td>Throughput vs 1/GPU Compute Time</td><td>明显偏低 → 查 Enqueue Time</td></tr><tr><td>精度</td><td>同批图分别跑原模型与 engine</td><td>分类 top-1 掉 &lt;1%；检测看 <code>AP_small</code></td></tr><tr><td>逐层一致</td><td><code>polygraphy run --trt --onnxrt --validate</code></td><td>首个发散层可解释</td></tr><tr><td>稳定性</td><td>连续 1000 次</td><td>无 NaN、无单调上升</td></tr></tbody></table></div>
+<h3>Step 4：记录模板</h3>
+<div class="tw"><table><thead><tr><th>字段</th><th>示例</th></tr></thead><tbody><tr><td>GPU / 计算能力</td><td>L40S / 8.9</td></tr><tr><td>驱动 / CUDA / TRT</td><td>550.54 / 12.4 / 11.2.1</td></tr><tr><td>时钟状态</td><td>锁定 2100 MHz</td></tr><tr><td>模型与 opset</td><td>vit-large-patch16-224，opset 17</td></tr><tr><td>形状</td><td>input:128x3x224x224</td></tr><tr><td>精度档</td><td>FP8 QDQ（ModelOpt，随机校准）</td></tr><tr><td>装置</td><td>CUDA Graph 默认开 / <code>--noCudaGraph</code> 对照值</td></tr><tr><td>吞吐 / 中位延迟</td><td>34.63 qps / 28.90 ms</td></tr><tr><td>精度验收</td><td>未做（仅性能实验）</td></tr><tr><td>备注</td><td>未锁频则注明；有 fallback 则注明</td></tr></tbody></table></div>
+<hr>
+<h2 id="s12">11. 排错速查</h2>
+<div class="tw"><table><thead><tr><th>现象</th><th>根因</th><th>处理</th></tr></thead><tbody><tr><td><strong>每次都等好几分钟才开始测</strong></td><td><strong>没存引擎，每次都在重编</strong></td><td><code>--saveEngine</code> 存一次，之后 <code>--loadEngine</code>（第 5.5 节）</td></tr><tr><td><strong><code>--loadEngine</code> 报 shape 不匹配</strong></td><td><strong>引擎是固定形状编出来的</strong></td><td>构建时给 <code>--min/opt/maxShapes</code>，或按目标形状重建</td></tr><tr><td><strong>引擎拷到别的机器加载失败</strong></td><td><strong>引擎绑定 GPU 架构 / TRT 版本</strong></td><td>在目标机上重编，不要在机器间搬 <code>.plan</code></td></tr><tr><td>自己 chrono 测的远大于 trtexec</td><td>含前后处理、传输、逐帧同步</td><td>按 7.4 差额分解，不要直接减</td></tr><tr><td>自己 cudaEvent 也比 trtexec 慢一点</td><td>装置不同：无 Graph、无预排队</td><td>差异归属见 1.5，不是工具错</td></tr><tr><td>显存峰值比 <code>nvidia-smi</code> 小很多</td><td><code>nvidia-smi</code> 含驱动缓存与其他进程</td><td>用自定义 allocator 记账</td></tr><tr><td>稳态推理时显存分配次数还在涨</td><td>每帧在 malloc/free 显存</td><td>预分配缓冲并复用，<code>cudaMalloc</code> 会串行化</td></tr><tr><td>只给了 <code>--timingCacheFile</code> 却还是慢</td><td>它只省掉穷举测速，仍会重新构建</td><td>要彻底跳过构建用 <code>--saveEngine</code> + <code>--loadEngine</code></td></tr><tr><td>同一 engine 两次跑差很多</td><td>未锁频、降频、采样窗口太短</td><td>锁频 + <code>--warmUp=500 --duration=60</code> + 交替跑</td></tr><tr><td><strong>自己测的比 trtexec 慢很多</strong></td><td><strong>CUDA Graph / 预排队 / 逐轮同步 / 前后处理 / 传输</strong></td><td>按第 1.5 节逐项对齐，再谈差异</td></tr><tr><td>吞吐明显低于 1/GPU Compute</td><td>GPU 未充分利用（主机或传输拖空）</td><td>看 <code>Enqueue Time</code>；加 <code>--includeDataTransfers</code> 看传输</td></tr><tr><td>Enqueue Time ≥ GPU Compute Time</td><td>enqueue-bound</td><td>增大 batch、保留 CUDA 图、<code>--infStreams</code></td></tr><tr><td><code>--noCudaGraph</code> 后吞吐暴跌</td><td>负载受主机提交限制</td><td>同上，不是 kernel 问题</td></tr><tr><td>Latency 与 GPU Compute 完全相同</td><td>默认不计传输</td><td>要端到端加 <code>--includeDataTransfers</code></td></tr><tr><td>冷启动比稳态慢数倍</td><td>trtexec 只测稳态，不含 context 创建与首帧</td><td>应用内测首帧，或预热后再报</td></tr><tr><td>FP8 引擎速度和 FP32 差不多</td><td>量化层被提升，或漏了 <code>--fp16</code></td><td><code>--dumpLayerInfo</code> 查类型与 reformat</td></tr><tr><td>动态引擎实测比预期慢</td><td>实测形状 ≠ <code>--optShapes</code></td><td>按实际尺寸分布设 optShapes</td></tr><tr><td>报 FP8 不支持</td><td>计算能力 &lt; 8.9</td><td>换卡或改 INT8</td></tr><tr><td>QDQ onnx 解析失败</td><td>opset 太老、不支持 float8</td><td>升 opset 或升 TRT</td></tr><tr><td>量化后精度断崖</td><td>校准集不覆盖真实工况</td><td>换真实工况集重校准</td></tr><tr><td>总 mAP 正常但漏检变多</td><td><code>AP_small</code> 掉点被平均值掩盖</td><td>按尺寸分桶看召回</td></tr><tr><td>构建期主机内存爆</td><td>大 ONNX + 高层优化</td><td><code>--monitorMemory</code> 观察；降 <code>--builderOptimizationLevel</code>；11.1 有此回归，11.2.1 已修</td></tr><tr><td>换批数据精度突然崩</td><td>scale 固化、分布漂移</td><td>重校准，或退回 FP16 隐式</td></tr><tr><td>小卡上短测很快、长测很慢</td><td>功耗墙</td><td>拉长 <code>--duration</code>，报稳定段</td></tr></tbody></table></div>
+<hr>
+<h2 id="s13">12. 一页结论</h2>
+<blockquote><p>工具只负责吐数字；<strong>环境受控</strong>与<strong>收益可归因</strong>才是基准的全部意义。</p></blockquote>
+<ul><li><strong>先分清谱系再谈数字</strong>：L1 kernel / L2 层 / <strong>L3 引擎（trtexec）</strong> / L4 应用 / L5 系统。只有 L3 可跨机器比较，也只有 L3 是 trtexec 的岗位。</li><li><strong>trtexec 不是中立仪表</strong>，它自带六个装置假设：CUDA Graph 开、提前排队、不逐轮同步、长窗口取中位、不计传输、随机输入。它的数字是<strong>引擎上界</strong>，不是应用预期值。</li><li><strong>trtexec 默认就跑 CUDA Graph</strong>。要看裸 enqueue 得自己 <code>--noCudaGraph</code> 跑第二遍，差值才是 CUDA Graph 的贡献。它不是"CUDAGraph 测试工具"，是"默认用 CUDA Graph 的引擎基准工具"。</li><li><strong>CUDA Graph 省的是 CPU 提交，不是 GPU 计算</strong>。kernel 多、batch 小收益大；大 batch 大模型趋近于零。</li><li><strong>你测的比 trtexec 慢是正常的</strong>，七个来源：CUDA Graph、逐轮同步、排队深度、前后处理、传输、输入内容、冷启动。差异必须逐项归因，不能笼统说"工具不准"。</li><li><strong>一个工具只回答一个问题</strong>：trtexec 答"引擎能跑多快"，答不了"我的应用能跑多快"和"服务能扛多少并发"。</li><li><strong>用 trtexec 的意义在六件事</strong>：口径统一、零代码、命令即记录、能抓回归、自带拆解、变体全覆盖。盲区是三件：端到端、冷启动、服务并发。</li><li><strong>编译一次、测很多次</strong>：<code>--saveEngine</code> 存编译结果，<code>--loadEngine</code> 下次跳过编译。不存就是每次重编，几分钟白等——这也是"只测一轮就收工"的真正原因。</li><li><strong>引擎不是通用模型文件</strong>：绑定 GPU 架构 + TensorRT 版本 + 编译时的形状配置。换卡、升版本、改模型，都必须重编。</li><li><strong>timing cache 加速的是"下次编译"，engine 省掉的是"这次编译"</strong>。两者常被当成一件事，实际省的是不同阶段。</li><li><strong>口径先钉死</strong>：纯推理还是端到端。11.x 起连 H2D/D2H 也默认不计，要 <code>--includeDataTransfers</code>。</li><li><strong>两个自洽判据</strong>：<code>吞吐 × 延迟 ≈ 1000</code> 说明无流水重叠；<code>Throughput</code> 远低于 <code>1/GPU Compute Time</code> 说明 GPU 被打空。</li><li><strong><code>--shapes</code> 管实测，<code>--optShapes</code> 管 tactic</strong>。混淆会得出"动态引擎比静态慢"的错误结论。</li><li><strong>采样要够长</strong>：默认 200ms/3s 太短，用 <code>--warmUp=500 --iterations=100 --duration=60</code>。</li><li><strong>四档精度阶梯缺一不可</strong>：FP32(noTF32) / TF32 / FP16 / 量化。官方那条 +80% 的 FP8 收益，基线本来就是 FP16。</li><li><strong>隐式 vs 显式只差一句</strong>：精度决策权在 builder 还是在图里。FP16 免校准是因为指数位够宽；FP8 E4M3 上限 448，必须靠校准测分布。</li><li><strong>TRT 11 的两条版本事实</strong>：强类型网络已成默认（Q/DQ 是强制契约）；H2D/D2H 默认移出测量路径。</li><li><strong>环境三件事</strong>：锁频、监控温度、记录版本指纹。功率受限卡（T4/A2）短窗口数据不可用，约 85°C 起热节流。</li><li><strong>归因顺序</strong>：<code>--dumpProfile</code> 找贵层 → DL Designer 映射源节点 → Nsight Systems 看 kernel。反过来会被几千个 kernel 淹没。</li><li><strong>三种自写定时各答一问</strong>：<code>std::chrono</code> 答"用户等多久"（主机侧，含调度与传输）；<strong>CUDA 事件</strong>答"GPU 算了多久"（设备侧，排除主机开销但仍含 GPU 空转）；<code>IGpuAllocator</code> 答"显存峰值多少"（空间维度，不是时间）。</li><li><strong>差额分解是最快的端到端归因法</strong>：外层 chrono、内层 cudaEvent、allocator 全程挂着，三段占比一出就知道该改模型还是该改代码。检测模型前后端常合计占四成，此时 trtexec 再快也换不来收益。</li><li><strong>只有 cudaEvent 与 trtexec 的 GPU Compute Time 可以相减</strong>，其余口径相减都会算错账；而"同口径 ≠ 同装置"，Graph 与预排队的差异仍要让第 1.5 节来解释。</li></ul>
+    </div>
+  </article>
+</div>
+
+<div class="pager">
+  <div class="pager-inner">
+    <a href="../index.html#docs"><span class="dir">返回</span><span class="ttl">学习文档列表</span></a>
+    <a href="trt-routes.html"><span class="dir">上一篇</span><span class="ttl">TensorRT 部署两条路线</span></a>
+    <a href="detr-ad.html"><span class="dir">下一篇</span><span class="ttl">DETR 与无监督异常检测</span></a>
+  </div>
+</div>
+
+<footer class="foot">
+  <p>本章内容整理自本地学习文档，用于个人学习与面试复盘。</p>
+  <p>涉及工具版本与参数默认值的表述，以对应版本的官方文档为准。</p>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+
+  var heads = document.querySelectorAll('.doc h2');
+  var list = document.getElementById('toc-list');
+  heads.forEach(function (h) {
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + h.id;
+    a.innerHTML = '<span></span>' + h.textContent;
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+  var links = list.querySelectorAll('a');
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        links.forEach(function (l) { l.classList.remove('active'); });
+        var cur = list.querySelector('a[href="#' + e.target.id + '"]');
+        if (cur) cur.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  heads.forEach(function (h) { obs.observe(h); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT') return;
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 算法岗冲刺路线 · 学习文档</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="back-link" href="../../index.html">门户</a>
+    <span class="crumb-sep">/</span>
+    <a class="back-link" href="../index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      总目录
+    </a>
+    <span class="crumb-sep">/</span>
+    <span class="topic-name">冲刺路线</span>
+    <span class="topic-meta">规划</span>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅色">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>本节目录</h4>
+    <ol id="toc-list"></ol>
+  </aside>
+
+  <article class="article">
+    <header>
+      <h1>AI 算法岗冲刺路线</h1>
+      <p class="lede">三条判断、现状盘点、投递取舍与六模块补齐顺序。这份是全章的路线图，建议先读它再决定其余几篇的先后。</p>
+    </header>
+
+    <div class="doc">
+<blockquote><p>起点：2026-11-09 ｜ 最后更新：2026-11-18（v1.2）｜ 目标：2027 春招（3 月开闸）拿到 CV 算法 / 机器视觉算法 offer主线：工业视觉算法打底 ＋ 部署工程差异化 ＋ Agent 作第二技能 ＋ 具身智能作标签</p></blockquote>
+<hr>
+<h2 id="s1">0. 三条不可动摇的判断</h2>
+<ol><li><strong>不转行，只做叠加。</strong> 你的核心资产是「YOLO 改进 + 工业缺陷 + 机器人产线现场」。这套组合在工业视觉岗位上匹配度高于 80% 的应届候选人，换成"通用大模型算法"就归零。</li><li><strong>部署能力是唯一的阶级分水岭。</strong> 会训模型 → 12-15K；会训 + 会部署 + 能报出数字 → 18-22K。这中间没有别的路径。这里的「部署」指<strong>导出、量化、前后处理一致性</strong>这些会掉 mAP 的环节，不是把模型包成 HTTP 服务。服务化是外面那层薄壳，三天能通；量化掉几个点、掉在哪类缺陷上，才是真功夫。两件事不能混为一谈。</li><li><strong>项目数量已经够了，缺的是「可验证」。</strong> 现有 2 专利 + 1 国奖 + 1 实习 + 1 毕设，横向已经不弱。再堆第 4 个 YOLO 项目收益为零，把现有的讲成"有数字、有失败、有取舍"才是缺口。</li></ol>
+<hr>
+<h2 id="s2">1. 现状盘点：对标 15-20K 岗位的完成度</h2>
+<div class="tw"><table><thead><tr><th>能力项</th><th>岗位要求强度</th><th>我现在的状态</th><th>缺口性质</th></tr></thead><tbody><tr><td>目标检测（YOLO 系）</td><td>必须</td><td><strong>超配</strong>：P2–P4 头 / SPDConv / LWGA，有改进级实验</td><td>无需补</td></tr><tr><td>检测范式广度（DETR 系）</td><td>加分偏必须</td><td>空白</td><td>补范式，2 周</td></tr><tr><td>异常检测（单类 / 半监督，工业称无监督）</td><td>工业岗必须</td><td>空白</td><td><strong>必补</strong>，且能与毕设复用</td></tr><tr><td>推理部署（ONNX/TRT/量化）</td><td>工业岗必须</td><td>有笔记，无数字：TensorRT 两份笔记成稿，仓库① 的 benchmark 未填</td><td><strong>最大缺口</strong>，3–4 周，且必须落到数字</td></tr><tr><td>服务化 / 高并发</td><td>加分（低频）</td><td>不单列；M1 第 5 条已含</td><td><strong>不单列，不占周预算</strong>：仅当目标 JD 明写 Triton / 推理服务时，从 M1 里切 3 天做</td></tr><tr><td>传统视觉 / 相机标定 / 手眼标定</td><td>工业岗必须</td><td><strong>待核实</strong>：「有实操」在现有履历里找不到证据（毕设是缺陷检测、实习是图纸 IPQC）</td><td>先过 M5 的三问自查；答不出就按 2 天补真操作，简历降为「熟悉流程」</td></tr><tr><td>LLM 应用 / RAG / Agent</td><td>越来越多 JD 带一句</td><td>空白</td><td>补一个完整项目</td></tr><tr><td>模仿学习 / 具身智能</td><td>少数 JD 硬门槛，多数是加分</td><td>空白</td><td>做一个最小闭环</td></tr><tr><td>论文 / 专利</td><td>加分</td><td>2 专利（1 项二作）+ 在写毕设</td><td>保持</td></tr><tr><td>竞赛</td><td>加分</td><td>挑战杯国三</td><td>保持</td></tr><tr><td>手撕代码</td><td>必考</td><td>未验证</td><td>立刻自测，长期保持</td></tr><tr><td>C++</td><td>部分岗位必须</td><td>简历写"熟悉"，无对应项目</td><td>要么兑现，要么降级措辞</td></tr><tr><td>工程化交付（Docker/CI）</td><td>加分</td><td>空白</td><td>仓库① 顺带解决</td></tr></tbody></table></div>
+<p><strong>综合判断：约 55 分（满分按 15-20K 岗位要求算）。</strong> 缺的 45 分里，部署占 15 分、Agent 占 10 分、八股与手撕占 10 分、范式广度占 5 分、具身智能占 5 分。所以资源分配不该平均撒。</p>
+<p><strong>服务化 / 高并发不计入这 45 分</strong>，权重给 0。理由不是它没用，而是它对你的目标岗位不构成门槛：工业视觉岗与 CV 工程岗问的是「模型怎么从 PyTorch 跑到产线上、掉了几个点」，不问「支撑多少 QPS」；银行 / 国企科技岗问的是 Java 体系，你已有的 Spring Boot 底子够答「能对接」。把它单列一周，等于用 20 小时换一个「看过但没做过」的标签，机会成本是一整轮 AD 对比实验。</p>
+<hr>
+<h2 id="s3">2. 投什么、不投什么</h2>
+<h3>主投（匹配度最高，占 60% 精力）</h3>
+<div class="tw"><table><thead><tr><th>层级</th><th>公司类型</th><th>代表企业</th><th>命中理由</th></tr></thead><tbody><tr><td>一</td><td>工业机器视觉</td><td>奥普特、凌云光、大恒图像、海康机器人、华睿科技、阿丘科技、思谋科技、矩视智能、精测电子、深视智能</td><td>你的缺陷检测 + 产线 + IPQC 经历是他们的日常语言</td></tr><tr><td>二</td><td>AI 公司 CV 工程岗</td><td>商汤、旷视、云从、格灵深瞳、虹软</td><td>需要部署与工程落地，不要求顶会</td></tr><tr><td>三</td><td>机器人感知 / 具身智能</td><td>优必选、越疆、埃斯顿、汇川技术、节卡、非夕、宇树</td><td>仓库③ + 你实习的机器人公司背景</td></tr></tbody></table></div>
+<h3>保底（占 25%）</h3>
+<p>制造业 / 家电 / 新能源的 AI 算法岗：美的（AI 研究院）、格力、比亚迪、宁德时代、立讯精密、富士康工业互联网、TCL。这类岗位面试强度低一档，薪资 13-18K，是"必须上岸"的保险。</p>
+<h3>不投（占 0%，别浪费时间）</h3>
+<ul><li>大厂 CV 研究岗（腾讯优图、阿里达摩院、字节 Seed）：卡顶会一作，简历关过不去。</li><li>自动驾驶感知：要求 3D 检测 / BEV / 多传感器融合，从零补要 6 个月以上。</li><li>纯 CV 算法但无工程要求的"研究员"类岗位：少量且内卷严重。</li></ul>
+<blockquote><p>以上公司名单以 2027 春招实际开放岗位为准，仅作投递池参考。</p></blockquote>
+<hr>
+<h2 id="s4">3. 五段路线</h2>
+<div class="tw"><table style="min-width:690px"><thead><tr><th>段</th><th>时间</th><th>主题</th><th>必须交付</th><th>验收</th></tr></thead><tbody><tr><td>A</td><td>11.09–11.22（2 周）</td><td>定位止损</td><td>简历 v5；本地 + 服务器环境就绪；数据集体检报告</td><td>能一句话说清"我投什么岗、凭什么"</td></tr><tr><td>B</td><td>11.23–12.27（5 周）</td><td>部署链</td><td>仓库① 收口，benchmark.md 全填真数字</td><td>报得出"1080p 下 X→Y FPS，mAP 掉 Z"</td></tr><tr><td>C</td><td>12.28–01.31（5 周）</td><td>Agent</td><td>仓库② 收口，含 30-50 条评测集</td><td>报得出检索命中率与幻觉率</td></tr><tr><td>D</td><td>02.01–02.28（4 周，春节打八折）</td><td>模仿学习 + 八股一轮</td><td>仓库③ 最小闭环；八股 60 题过一遍</td><td>两条策略成功率对比表</td></tr><tr><td>E</td><td>03.01–04.30（9 周）</td><td>春招主战</td><td>投递 60+ 家；面试复盘表</td><td>累计 ≥ 15 场面试，逐场补漏</td></tr></tbody></table></div>
+<p><strong>不可压缩：B 段（部署链）和 E 段（春招窗口）。</strong> A/C/D 可伸缩，B 不能砍——它是你唯一能在面试里形成碾压的模块。</p>
+<p><strong>当前进度（11-18 核对）</strong></p>
+<div class="tw"><table><thead><tr><th>段</th><th>状态</th><th>依据</th></tr></thead><tbody><tr><td>A 定位止损</td><td>基本收口</td><td>简历已到线下 V6.4 / 网投 V6；本地与服务器环境就绪</td></tr><tr><td>B 部署链</td><td>已启动，但停在「文档级」</td><td>TensorRT 直编与 ONNX 中转、两种基准测试两份笔记成稿；仓库①的 <code>export/</code> 与 <code>benchmark.md</code> 真数字<strong>尚未产生</strong></td></tr><tr><td>C Agent</td><td>未启动</td><td>—</td></tr><tr><td>D 模仿学习</td><td>未启动</td><td>—</td></tr><tr><td>M2 范式与 AD</td><td>已出排布，未开工</td><td>15 日补课方案成文，第一行代码未跑</td></tr></tbody></table></div>
+<p><strong>判断</strong>：现在的风险不是进度落后 4 天，是<strong>把「写了两份部署笔记」当成 B 段已完成</strong>。B 段的验收只认 <code>benchmark.md</code> 里的 FPS 与 mAP 数字，笔记填不进那张表。下一步该是打开仓库①，把 FP32 那三个数先跑出来，而不是再写第三份笔记。</p>
+<hr>
+<h2 id="s5">4. 六个能力模块（详细）</h2>
+<h3>M1 · 推理部署与性能优化（P0，约 50h）</h3>
+<p><strong>学什么</strong></p>
+<ol><li>模型导出：ONNX opset 演进、动态轴（batch / H / W）、算子兼容性（<code>DeformableConv</code>、自定义 C2f、<code>GridSample</code> 最容易炸）、<code>onnxsim</code> 的作用与失效场景。</li><li>ONNX Runtime：Execution Provider（CPU/CUDA/TensorRT EP）、<code>IOBinding</code> 减少拷贝、图优化级别。</li><li>TensorRT：builder 流程、<code>optimization profile</code>（动态 shape 必配，min/opt/max 三个值怎么定）、FP16 精度损失来源、INT8 熵校准（校准集必须覆盖真实分布，不能只用正样本）、layer 级 fallback。</li><li>前后处理一致性：letterbox 填充值、BGR/RGB、归一化顺序、NMS 的 IoU 与 conf 阈值必须两边一致；坐标还原要减 padding。</li><li><strong>服务化（降级为 3 天切片，只做推理侧）</strong>：动态批处理（<code>dynamic_batching</code> 的 <code>preferred_batch_size</code> 与 <code>max_queue_delay_microseconds</code>——攒批等多久，直接决定吞吐与延迟的取舍）、实例组（<code>instance_group.count</code> 与显存 / SM 占用的关系）、异步推理与多流、显存峰值。测量用 <code>perf_analyzer --concurrency-range 1:8</code> 扫并发，画吞吐-延迟曲线找拐点。<ul><li><strong>不学</strong>：JVM 锁、线程池参数、AQS、分库分表。那是后端岗的「高并发」，考的是事务与一致性；推理侧的并发考的是批处理与排队，两回事。学了既用不上，还会在面试里把话题带偏。</li></ul></li></ol>
+<p><strong>教程（按顺序看，别贪多）</strong></p>
+<div class="tw"><table><thead><tr><th>资源</th><th>用法</th><th>时间</th></tr></thead><tbody><tr><td>Ultralytics Docs → Modes → Export</td><td>只读 <code>format/opset/dynamic/simplify/half/int8</code> 六个参数段</td><td>40 min</td></tr><tr><td>NVIDIA TensorRT Developer Guide</td><td>精读 Best Practices 章 + Python API 的 <code>IBuilderConfig</code> 部分；<code>trtexec</code> 只记 <code>--fp16 --int8 --shapes</code></td><td>3–4 h</td></tr><tr><td>ONNX Runtime Docs → Performance / IOBinding</td><td>看 CUDA EP 与 IOBinding 两节</td><td>1 h</td></tr><tr><td>polygraphy（NVIDIA 官方工具）</td><td>用途：逐层对比 ONNX 与 TRT 输出，定位精度崩在哪一层</td><td>1 h</td></tr><tr><td>B 站 <code>BV1MZbjzSEtV</code>（YOLOv13 训练到部署全流程）</td><td><strong>只看导出与 TRT 构建那 2–3 P</strong>，其余跳过</td><td>1.5 h</td></tr><tr><td>Triton 官方 <code>github.com/triton-inference-server/tutorials</code> → Conceptual_Guide</td><td>可选。只读 batching 与 concurrency 两节，比视频准；视频只用来建立直觉，B 站搜「Triton Inference Server 编程实战入门教程」</td><td>2 h</td></tr></tbody></table></div>
+<p><strong>产出</strong>：仓库① <code>defect-inspection-pipeline</code> 的 <code>export/</code> + <code>serve/</code> + <code>benchmark.md</code></p>
+<p><code>serve/</code> 的边界定死：一层 FastAPI 网关（收图 → 调 Triton gRPC → 回结果）+ 一个 <code>config.pbtxt</code>。<strong>不做微服务拆分、不上 K8s、不接消息队列</strong>。它是为了让 benchmark 表里那列「并发下吞吐」有数，不是为了展示架构。</p>
+<p><strong>验收（缺一不可）</strong></p>
+<ul><li>PyTorch 与 ONNX Runtime 在同一批图上，检测框 <code>min IoU ≥ 0.99</code>，脚本自动断言</li><li>报得出三个数：FP32 / FP16 / INT8 各自的 FPS、显存、mAP50，并说明 INT8 掉点原因</li><li>被问"INT8 掉 4 个点还能上线吗"，能给出判断依据（看掉的是哪类缺陷、是否集中在小目标）</li></ul>
+<hr>
+<h3>M2 · 检测范式与异常检测（P0，约 35h）</h3>
+<p><strong>学什么</strong></p>
+<ol><li>DETR 家族：集合预测 + 匈牙利匹配为什么能去掉 NMS；收敛慢的根因（匹配不稳定）；Deformable DETR 的多尺度可变形注意力如何加速收敛。</li><li>RT-DETR：混合编码器（AIFI + CCFM）、IoU-aware query selection，讲清"实时化到底改了哪里"。</li><li>开放词汇检测：Grounding DINO 的文本-图像对齐思路，用途是"零样本找新缺陷"。</li><li>工业异常检测：PatchCore 的特征记忆库 + coreset 采样 + kNN 打分；PaDiM 的多元高斯；EfficientAD 的师生蒸馏。重点理解 <strong>「只有正常样本时怎么定义异常」</strong>。<ul><li>术语口径先定死（面试第一问）：这个设定学术上叫 <strong>one-class classification</strong>，也叫 semi-supervised（只用了「正常」这一个标签），工业界与论文标题写的都是 unsupervised。判据只有一条——<strong>训练集里有没有缺陷图</strong>。不要把「半监督」理解成「有缺陷图但没标注」。</li></ul></li><li>小目标方法论（你已有实践，需要理论化）：特征图上的响应衰减、SAHI 切片推理的收益与代价（重复框、边缘截断）、P2 头的显存代价。</li></ol>
+<p><strong>教程</strong></p>
+<div class="tw"><table><thead><tr><th>资源</th><th>用法</th></tr></thead><tbody><tr><td>DETR 论文 arXiv:2005.12872</td><td>只读 Method + Loss 两节，重点看匈牙利匹配的代价矩阵定义</td></tr><tr><td>Deformable DETR arXiv:2010.04159</td><td>读多尺度可变形注意力公式，理解采样点数量与收敛速度的关系</td></tr><tr><td>RT-DETR arXiv:2304.08069</td><td>精读，尤其 hybrid encoder 与 query selection</td></tr><tr><td>Grounding DINO arXiv:2303.05499</td><td>泛读，能说清"文本如何进入检测头"即可</td></tr><tr><td>PatchCore arXiv:2106.08265</td><td>精读，coreset 采样比例是必问点</td></tr><tr><td>PaDiM arXiv:2011.08785 / EfficientAD arXiv:2303.14535</td><td>泛读，用于横向对比</td></tr><tr><td><code>github.com/openvinotoolkit/anomalib</code></td><td>直接跑通 PatchCore 在 MVTec AD 上的 AUROC，别自己从零写</td></tr><tr><td><code>github.com/obss/sahi</code></td><td>跑一次切片推理，记录提速与小目标召回的变化</td></tr></tbody></table></div>
+<blockquote><p><strong>M2 的详细排布另有一份</strong>：<code>桌面\学习文档\DETR系与无监督异常检测-补课方案.md</code>。那里按 L1 定位 → L2 机制/谱系 → L3 工程 → L4 复用 四层拆到 15 个工作日，含 11 道自测题与避坑清单。本节只保留目标与验收，细则以那份为准；两份冲突时，以那份的深度要求为准，以本节的周数约束为准。</p></blockquote>
+<p><strong>产出</strong>：仓库① 的 <code>train/anomaly_baseline.py</code> 升级为可跑的 PatchCore；同时把对比实验写进毕设第 4 章</p>
+<p><strong>验收</strong>：能画出"YOLO / RT-DETR / PatchCore 三者适用场景"的判断树，并解释为什么产线上线初期该先用无监督基线</p>
+<hr>
+<h3>M3 · LLM 应用与 Agent（P0，约 60h）</h3>
+<p><strong>学什么</strong></p>
+<ol><li>模型接口层：messages 结构、tool calling 的 JSON Schema 设计、结构化输出（JSON mode / function call 的区别）、流式、上下文缓存与 token 计费。</li><li><strong>手写 agent loop（本周就做，120–150 行）</strong>：工具注册表、ReAct 循环、多轮记忆裁剪、超时与重试、人工中断确认。不依赖任何框架写出来，才算懂。</li><li>编排：LangGraph 的状态图、条件边、检查点与中断恢复（<code>interrupt</code> + <code>Command(resume=...)</code>）。这是链式抽象表达不了的场景。</li><li>RAG 全链路（最容易被问穿的一环）：切分策略（固定长度 / 语义 / 结构感知）、中文 embedding（bge-m3 的 dense+sparse+colbert 三合一）、pgvector 索引（HNSW 参数 m 与 ef_construction）、BM25 + 向量混合检索的融合方式（RRF）、rerank（bge-reranker）、query 改写与多路召回。</li><li>评测：<code>recall@k</code>、<code>MRR</code>、上下文精确率、答案忠实度（faithfulness）、幻觉率。<strong>没有评测集的 RAG 项目，面试等于没做。</strong></li><li>协议：MCP 的 tools / resources / prompts 三类原语，stdio 与 SSE 传输，工具描述措辞对调用准确率的影响。</li><li>可观测：Langfuse 或 Phoenix，记录每次调用的 token、延迟、工具调用链。</li></ol>
+<p><strong>教程</strong></p>
+<div class="tw"><table><thead><tr><th>资源</th><th>用法</th></tr></thead><tbody><tr><td>Anthropic《Building effective agents》</td><td>1 篇长文，读完能区分 workflow 与 agent，是这类面试的标准答案</td></tr><tr><td>MCP 官方规范 <code>modelcontextprotocol.io</code></td><td>读 Server 概念 + Tools 定义两页，然后照着写一个</td></tr><tr><td>LangGraph 官方文档 <code>docs.langchain.com</code></td><td>只读 Persistence / Human-in-the-loop / Subgraphs 三节</td></tr><tr><td>pgvector <code>github.com/pgvector/pgvector</code></td><td>读 HNSW 建索引与查询参数说明</td></tr><tr><td>bge-m3 模型卡 <code>huggingface.co/BAAI/bge-m3</code></td><td>搞清三种检索向量怎么用、怎么组合</td></tr><tr><td>RAGAS 文档 <code>docs.ragas.io</code></td><td>用它的指标定义自己的评测集</td></tr><tr><td>《大规模语言模型：从理论到实践》（复旦）</td><td>选读，补 LLM 基础概念，不必从头读</td></tr></tbody></table></div>
+<p><strong>产出</strong>：仓库② <code>iqc-copilot</code>——图纸 PDF 多模态检索 + 公差查询 + 历史记录比对 + 自动填 Excel，LangGraph 编排，MCP 封装工具</p>
+<p><strong>验收</strong></p>
+<ul><li>30–50 条自建评测集，报出命中率、幻觉率、平均工具调用轮数</li><li>能讲清"为什么用 LangGraph 而不是纯 prompt 链"（答：需要执行中途等待人工确认并恢复）</li><li>能讲清"你的切分策略为什么这么定"（答：图纸是结构化文本，按标题层级切而非按长度切）</li></ul>
+<hr>
+<h3>M4 · 模仿学习与具身智能（P2，约 40h）</h3>
+<p><strong>学什么</strong></p>
+<ol><li>行为克隆的基本范式：观测 → 动作映射、协变量偏移问题、为什么需要 action chunk。</li><li>ACT：CVAE 隐变量 + Transformer + action chunking，<code>chunk_size</code> 对延迟与平滑性的影响。</li><li>Diffusion Policy：条件去噪生成动作序列，为什么在接触类任务上比回归稳（多模态动作分布）。</li><li>评测协议：成功率、平均完成时间、失败模式分类。仿真里成功 ≠ 真机能跑。</li><li>VLA 泛读：RT-2 / OpenVLA / SmolVLA，只需能说清"视觉-语言-动作如何统一 token 化"。</li></ol>
+<p><strong>教程</strong></p>
+<div class="tw"><table><thead><tr><th>资源</th><th>用法</th></tr></thead><tbody><tr><td>ACT 论文 arXiv:2304.13705</td><td>精读 Method，重点 CVAE 与 chunking</td></tr><tr><td>Diffusion Policy arXiv:2303.04137 + <code>github.com/real-stanford/diffusion_policy</code></td><td>读 Method + 跑通官方 PushT 示例</td></tr><tr><td>LeRobot 文档 <code>huggingface.co/docs/lerobot</code></td><td>用 <code>lerobot-record / train / eval</code> 三命令串起闭环，别自研框架</td></tr><tr><td>SmolVLA / OpenVLA 模型卡</td><td>泛读，只求能对话</td></tr></tbody></table></div>
+<p><strong>产出</strong>：仓库③ <code>imitation-manipulation</code>，先用 <code>lerobot/pusht</code> 公开数据跑通 ACT 与 DP，再换自采数据</p>
+<p><strong>验收</strong>：一张对比表（成功率 / 收敛步数 / 推理延迟），加一段失败案例分析</p>
+<p><strong>前置动作（今天就该发消息）</strong>：问汇博能不能借机械臂录 50 条示教数据。真机数据是这条线唯一能拉开差距的变量，且排期不由你控制。</p>
+<hr>
+<h3>M5 · 校招基本功（P0，贯穿全程，约 60h）</h3>
+<p><strong>手撕代码</strong>：LeetCode Hot 100 为主，重点四类——数组/哈希/双指针、二叉树递归、动态规划、堆与 Top-K。目标：中等题 25 分钟内 bug-free。每周 8 题，不要临时抱佛脚。</p>
+<p><strong>CV 八股（按被问频率排序）</strong></p>
+<ol><li>mAP 的完整计算链路（IoU → TP/FP → PR 曲线 → AP → mAP，含 VOC07 与 VOC10+ 的差异）</li><li>NMS 原理与缺陷、soft-NMS、可学习的 NMS</li><li>GIoU / DIoU / CIoU 各自解决了什么问题</li><li>Focal Loss 为什么能缓解正负样本失衡</li><li>正负样本分配策略演进：MaxIoU → ATSS → SimOTA → TAL（YOLOv8 用的就是 TAL，必问）</li><li>BN 的训练/推理差异、LN 为什么在 Transformer 里替代 BN</li><li>感受野计算、卷积 FLOPs 计算</li><li>anchor-based 与 anchor-free 的本质区别</li><li>小目标检测为什么难，你用了哪三种手段补偿</li><li>数据增强哪些对工业缺陷无效（翻转/色彩抖动可能改变缺陷语义）</li></ol>
+<p><strong>深度学习八股</strong>：优化器演进（SGD+Momentum → Adam → AdamW）、学习率调度（cosine / warmup 的必要性）、权重初始化、过拟合诊断顺序、混合精度训练为什么需要 loss scaling、DDP 与 DP 的区别。</p>
+<p><strong>传统视觉（工业岗必问，白送分）</strong>：针孔相机模型与内参矩阵、径向/切向畸变、张正友标定、eye-in-hand 与 eye-to-hand 的区别与标定流程、像素坐标→相机坐标→机器人基坐标的变换链。</p>
+<blockquote><p><strong>「有实操」这一条必须先核实，否则不许写进简历。</strong> 三问自查，答不全就是「见过」，不是「做过」： 1. 标的是哪台相机（型号 / 分辨率 / 镜头焦距）？棋盘格内角点几乘几、格子实际边长多少 mm？ 2. 标完的重投影误差 RMS 是多少像素？（工业相机通常 0.1–0.5 px，答不出数字等于没标过） 3. eye-in-hand 还是 eye-to-hand？像素→机械臂基坐标这条变换链，依次乘了哪几个矩阵？</p><p><strong>答不出</strong>：按 2 天补真操作，成本极低——A4 打印棋盘格贴硬板，手机或工业相机拍 20 张不同姿态，OpenCV <code>calibrateCamera</code> 跑出 K / D / RMS，一天能出结果。手眼标定需要机械臂，用实习工位争取，或退一步只做九点标定（3×3 圆点板 + 二维仿射，桌面就能验证）。 <strong>简历两档措辞</strong>：做过→「完成相机标定与手眼标定，重投影误差 RMS 0.xx px」；没做过→「熟悉相机模型与标定流程（张正友法、九点标定）」。<strong>后者不要写成前者。</strong></p></blockquote>
+<p><strong>项目追问三件套</strong>（每个项目都要准备）：为什么这么做（对比过哪些方案）、失败过什么（真实踩坑）、如果重做怎么改（体现判断力）。</p>
+<hr>
+<h3>M6 · 简历、投递与面试（P0，约 20h）</h3>
+<p><strong>简历改法（v5 的核心动作）</strong></p>
+<ul><li>"精通"只留一处（PyTorch），其余降为"熟练"，省下的字换数字</li><li>C++ 若无项目支撑，改成"了解 C++，具备阅读与修改推理代码能力"——写"熟悉"会被当场要求手写</li><li>每个项目补一行量化结果（FPS / mAP / 准确率 / 节省工时）</li><li>期望薪资按当前口径写 <strong>15-20K</strong>；城市梯度：广州 &gt; 深圳 &gt; 珠海 &gt; 东莞 &gt; 佛山</li></ul>
+<p><strong>投递节奏</strong></p>
+<ul><li>12 月起：同步投日常实习（转正是比春招更稳的路径，尤其工业视觉公司）</li><li>2 月下旬：春招提前批开始，先投第二梯队练手，再投第一梯队</li><li>3–4 月：主战场，每周保持 10+ 投递</li><li>渠道优先级：内推 &gt; 官网直投 &gt; BOSS/猎聘 &gt; 招聘会</li></ul>
+<p><strong>面试复盘表字段</strong>：公司/岗位、日期、轮次、被问到的技术题（逐条记录）、答不上的点、定位到的知识缺口、补漏动作与完成日期。<strong>每场面试必须产出至少一个补漏项，否则这场白面。</strong></p>
+<hr>
+<h2 id="s6">5. 项目地图：GitHub 与简历怎么排</h2>
+<div class="tw"><table style="min-width:690px"><thead><tr><th>顺序</th><th>仓库</th><th>对应能力</th><th>简历位置</th><th>完成时间</th></tr></thead><tbody><tr><td>①</td><td><code>defect-inspection-pipeline</code></td><td>检测 + 部署 + 工程化</td><td>项目栏第 1 位</td><td>12 月底</td></tr><tr><td>②</td><td><code>iqc-copilot</code></td><td>RAG + MCP + LangGraph + 多模态</td><td>项目栏第 2 位</td><td>1 月底</td></tr><tr><td>③</td><td><code>imitation-manipulation</code></td><td>模仿学习 + 具身智能</td><td>项目栏第 3 位或并入实习</td><td>2 月底</td></tr></tbody></table></div>
+<p><strong>简历上的项目排序不是按时间，是按岗位匹配度。</strong> 投工业视觉岗时①必须第一；投机器人岗时③提到第二。</p>
+<p><strong>每个仓库的最低标准</strong>（不达标就别放上去）：README 首屏有架构图 + 结果表 + 一条复现命令；有 LICENSE；commit 历史干净；有 CI badge。</p>
+<hr>
+<h2 id="s7">6. 毕设与求职的复用关系（省钱的关键）</h2>
+<div class="tw"><table><thead><tr><th>动作</th><th>求职产出</th><th>毕设产出</th></tr></thead><tbody><tr><td>PatchCore 基线训练</td><td>回答"没有缺陷样本怎么办"</td><td>第 4 章对比实验</td></tr><tr><td>TensorRT 量化与 FPS 测试</td><td>部署能力的唯一硬证据</td><td>第 5 章工程部署小节 + 答辩亮点</td></tr><tr><td>数据集体检脚本</td><td>体现工程规范</td><td>第 3 章数据章节</td></tr><tr><td>一致性校验脚本</td><td>部署第一大坑的解法</td><td>可作为附录工具</td></tr></tbody></table></div>
+<p><strong>一次实验，两处产出。</strong> 不要为毕设单独再做一套实验，那是纯浪费。</p>
+<hr>
+<h2 id="s8">7. 每周节奏与止损规则</h2>
+<p><strong>时间预算</strong>：工作日 2h/天 + 周末 5h/天 ≈ 20h/周。有毕设冲刺的周降到 12h，优先保 B 段。</p>
+<p><strong>周模板</strong></p>
+<ul><li>周一：定本周唯一主目标（一句话）</li><li>周二至周四：主目标推进，每天结束写 3 行日志（做了什么/卡在哪/明天第一步）</li><li>周五：跑验收脚本、填数字</li><li>周六：补漏 + 八股 2 题 + 手撕 2 题</li><li>周日：复盘 + 下周计划 + 投递（春招期）</li></ul>
+<p><strong>止损规则（重要）</strong></p>
+<ol><li>某模块超时 1.5 倍，降级为"能讲清原理"而非"能独立实现"——面试区分度上，讲清 &gt; 做过。</li><li>三个模块冲突时，优先级：<strong>部署链 &gt; 八股手撕 &gt; Agent &gt; 模仿学习</strong>。</li><li>连续两周没有可验证产出，砍掉当前任务，回去填 benchmark 表——数字比进度重要。</li><li>面试邀约出现时，一切计划让路。面试是最贵的学习机会。</li></ol>
+<hr>
+<h2 id="s9">8. 风险与备选</h2>
+<div class="tw"><table><thead><tr><th>风险</th><th>概率</th><th>应对</th></tr></thead><tbody><tr><td>春招名额少、竞争激烈</td><td>高</td><td>12 月起同步投日常实习；保底层级（制造业 AI 岗）必须投满</td></tr><tr><td>毕设与春招撞期（3–4 月送审）</td><td>高</td><td>3 月前完成仓库①②，3 月只保毕设 + 面试</td></tr><tr><td>服务器 / GPU 资源不稳定</td><td>中</td><td>部署链可全程 CPU 验证，只有训练需要 GPU，训练任务提前排队</td></tr><tr><td>3 月底仍无 offer</td><td>中</td><td>期望降到 12-15K，城市扩到佛山东莞，接受"先上车再跳"</td></tr><tr><td>Agent 项目做不完</td><td>中</td><td>砍掉多模态，只做纯文本 RAG + MCP 工具，一样能讲</td></tr></tbody></table></div>
+<hr>
+<h2 id="s10">9. 当前（11-18）的下一步</h2>
+<p>原「今天（11.09）就要做的三件事」已完成或过期，替换为下面三条，按顺序做：</p>
+<ol><li><strong>仓库① 起手，先出 FP32 那三个数</strong>：<code>export/</code> 跑通 ONNX，<code>trtexec</code> 出一条 FP32 的 FPS / 显存 / mAP50，填进 <code>benchmark.md</code> 第一行。哪怕只有一行，也比三份笔记有用。这是 B 段真正的开工动作。</li><li><strong>AD 线跑第一行代码</strong>：<code>anomalib</code> 装好，MVTec AD 选 1 texture + 1 object，跑通 PatchCore 的一个类，拿到第一个 AUROC。目标不是跑完 15 类，是验证环境与数据管线通不通。</li><li><strong>给汇博对接人发一句话</strong>：能否借机械臂录 50 条示教数据。这条 11.09 就该发，如果还没发，今天发——排期不由你控制，问得越晚越可能来不及。</li></ol>
+<p>毕设中期考核与论文三大创新点闭环并行推进，但<strong>不与上面三条抢时间</strong>：那三条每一条都能直接变成简历上的一行，论文那部分有硬截止日期在推，不需要你额外挤。</p>
+<hr>
+<h2 id="s11">10. 修订记录</h2>
+<div class="tw"><table><thead><tr><th>日期</th><th>版本</th><th>改动</th></tr></thead><tbody><tr><td>2026-11-09</td><td>v1.0</td><td>初稿</td></tr><tr><td>2026-11-18</td><td>v1.1</td><td>①「服务化 / 高并发」从「1 周可补」降为不计分、不单列，改为 M1 第 5 条的 3 天可选切片；②§0 判断 2 增加「部署 ≠ 服务化」的界定；③M1 第 5 条补 Triton 具体字段、<code>perf_analyzer</code> 扫并发，并明确不学 Java 侧并发；④M1 <code>serve/</code> 边界写死（不做微服务 / 不上 K8s）；⑤M2 术语改为 one-class / semi-supervised 口径，并挂接 15 日补课方案；⑥§3 增「当前进度核对」；⑦§9 重写为 11-18 的下一步</td></tr><tr><td>2026-11-18</td><td>v1.2</td><td>①「传统视觉 / 相机标定 / 手眼标定」的「有实操」改为<strong>待核实</strong>，理由是现有履历（缺陷检测毕设、图纸 IPQC 实习）里找不到标定证据；②M5 增加三问自查、2 天补真操作路径、简历两档措辞；③文件位置迁至 <code>桌面\学习文档\</code></td></tr></tbody></table></div>
+<hr>
+<p><em>本文档中的论文编号与资源地址均为公开可查内容，正式引用前请在 arXiv 或官方站点核对版本与作者顺序。公司名单以 2027 春招实际开放岗位为准。</em></p>
+    </div>
+  </article>
+</div>
+
+<div class="pager">
+  <div class="pager-inner">
+    <a href="../index.html#docs"><span class="dir">返回</span><span class="ttl">学习文档列表</span></a>
+    
+    <a href="yolo-export.html"><span class="dir">下一篇</span><span class="ttl">YOLO 导出六参数</span></a>
+  </div>
+</div>
+
+<footer class="foot">
+  <p>本章内容整理自本地学习文档，用于个人学习与面试复盘。</p>
+  <p>涉及工具版本与参数默认值的表述，以对应版本的官方文档为准。</p>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+
+  var heads = document.querySelectorAll('.doc h2');
+  var list = document.getElementById('toc-list');
+  heads.forEach(function (h) {
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + h.id;
+    a.innerHTML = '<span></span>' + h.textContent;
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+  var links = list.querySelectorAll('a');
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        links.forEach(function (l) { l.classList.remove('active'); });
+        var cur = list.querySelector('a[href="#' + e.target.id + '"]');
+        if (cur) cur.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  heads.forEach(function (h) { obs.observe(h); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT') return;
+  });
+})();
+</script>
+</body>
+</html>

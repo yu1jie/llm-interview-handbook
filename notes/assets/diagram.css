@@ -1,0 +1,139 @@
+/* 图解页面专用样式：在 style.css 之后引入 */
+
+:root {
+  --fig-1: #1463b8;
+  --fig-1-soft: rgba(20, 99, 184, .10);
+  --fig-2: #b45309;
+  --fig-2-soft: rgba(180, 83, 9, .10);
+  --fig-3: #2f7d5d;
+  --fig-3-soft: rgba(47, 125, 93, .10);
+  --fig-line: #c2c8d3;
+  --fig-box: #ffffff;
+  --fig-text: #26262b;
+  --fig-mute: rgba(38, 38, 43, .62);
+  --fig-band: #eef3f9;
+}
+
+[data-theme="dark"] {
+  --fig-1: #5aa9f0;
+  --fig-1-soft: rgba(90, 169, 240, .16);
+  --fig-2: #e79a5c;
+  --fig-2-soft: rgba(231, 154, 92, .14);
+  --fig-3: #5fc39a;
+  --fig-3-soft: rgba(95, 195, 154, .14);
+  --fig-line: #4a505c;
+  --fig-box: #202127;
+  --fig-text: rgba(235, 235, 245, .9);
+  --fig-mute: rgba(235, 235, 245, .60);
+  --fig-band: #23252c;
+}
+
+/* ---------- 篇目列表 ---------- */
+.sec-label {
+  margin: 30px 0 4px; padding-bottom: 8px;
+  font-size: 12.5px; font-weight: 700; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--text-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.sec-label:first-of-type { margin-top: 6px; }
+
+.topic { padding: 28px 0 30px; border-bottom: 1px solid var(--border); }
+.topic:last-of-type { border-bottom: none; }
+
+.topic h2 {
+  margin: 0 0 14px; display: flex; gap: 10px; align-items: flex-start;
+  font-size: 19.5px; line-height: 1.5; font-weight: 650; letter-spacing: -.2px;
+}
+.topic h2 .idx {
+  flex: none; min-width: 26px; height: 22px; padding: 0 6px; margin-top: 4px;
+  display: inline-grid; place-items: center;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--accent); background: var(--accent-soft); border-radius: 6px;
+}
+
+.oneline {
+  margin: 0 0 12px; padding: 11px 14px; border-radius: 8px;
+  background: var(--accent-soft); font-size: 15px; color: var(--text);
+}
+.oneline b { color: var(--accent); }
+
+.topic p { margin: 0 0 12px; font-size: 15.2px; color: var(--text-mute); }
+.topic strong { color: var(--text); font-weight: 650; }
+.topic .analogy {
+  padding-left: 12px; border-left: 2px solid var(--border);
+  font-size: 15px; color: var(--text-mute);
+}
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 4px 0 12px; }
+.two-col h4 {
+  margin: 0 0 7px; font-size: 13.5px; font-weight: 700;
+  color: var(--text); letter-spacing: .01em;
+}
+.two-col ul, .two-col ol { margin: 0; padding-left: 18px; font-size: 14.6px; color: var(--text-mute); }
+.two-col li { margin: 0 0 5px; }
+.two-col li::marker { color: var(--text-subtle); }
+
+.pitfall {
+  margin: 12px 0 0; padding: 10px 13px; border-radius: 8px;
+  background: var(--bg-alt); border-left: 3px solid var(--fig-2);
+  font-size: 14.4px; color: var(--text-mute);
+}
+.pitfall b { color: var(--fig-2); }
+
+/* ---------- 图示 ---------- */
+figure.fig {
+  margin: 18px 0 20px; padding: 12px 10px 2px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--fig-band);
+}
+figure.fig svg { display: block; width: 100%; height: auto; }
+figure.fig figcaption {
+  margin: 8px 6px 9px; font-size: 12.6px; line-height: 1.6;
+  color: var(--text-subtle); text-align: center;
+}
+figure.fig svg text { font-family: var(--font); }
+
+/* SVG 图元类 */
+.f-box { fill: var(--fig-box); stroke: var(--fig-line); stroke-width: 1.4; }
+.f-b1 { fill: var(--fig-1-soft); stroke: var(--fig-1); stroke-width: 1.5; }
+.f-b2 { fill: var(--fig-2-soft); stroke: var(--fig-2); stroke-width: 1.5; }
+.f-b3 { fill: var(--fig-3-soft); stroke: var(--fig-3); stroke-width: 1.5; }
+.f-t { font-size: 12.8px; fill: var(--fig-text); }
+.f-tb { font-size: 13.2px; font-weight: 600; fill: var(--fig-text); }
+.f-tm { font-size: 11.4px; fill: var(--fig-mute); }
+.f-ts { font-size: 12px; fill: var(--fig-mute); }
+.f-t1 { fill: var(--fig-1); } .f-t2 { fill: var(--fig-2); } .f-t3 { fill: var(--fig-3); }
+.f-mid { text-anchor: middle; }
+.f-ln { stroke: var(--fig-line); stroke-width: 1.6; fill: none; }
+.f-ln1 { stroke: var(--fig-1); stroke-width: 1.8; fill: none; }
+.f-ln2 { stroke: var(--fig-2); stroke-width: 1.8; fill: none; }
+.f-ln3 { stroke: var(--fig-3); stroke-width: 1.8; fill: none; }
+.f-dash { stroke: var(--fig-line); stroke-width: 1.4; stroke-dasharray: 5 4; fill: none; }
+.f-dash1 { stroke: var(--fig-1); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+
+/* 对比表 */
+.cmp { width: 100%; border-collapse: collapse; margin: 14px 0 16px; font-size: 14.2px; }
+.cmp th, .cmp td {
+  padding: 8px 11px; text-align: left; vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+.cmp th { font-weight: 650; color: var(--text); background: var(--bg-alt); font-size: 13.5px; }
+.cmp td { color: var(--text-mute); }
+.cmp td:first-child { color: var(--text); font-weight: 600; white-space: nowrap; }
+
+.tip {
+  margin: 18px 0 0; padding: 13px 15px; border-radius: 9px;
+  background: var(--bg-alt); border-left: 3px solid var(--accent);
+  font-size: 14.4px; color: var(--text-mute);
+}
+.tip strong { color: var(--text); }
+
+@media (max-width: 900px) {
+  .two-col { grid-template-columns: 1fr; gap: 14px; }
+  .topic h2 { font-size: 17px; }
+  figure.fig { padding: 8px 6px 0; }
+  figure.fig svg { min-width: 520px; }
+  figure.fig { overflow-x: auto; }
+  .cmp { font-size: 13.4px; }
+  .cmp th, .cmp td { padding: 7px 8px; }
+}

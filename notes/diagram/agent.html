@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图解 Agent · 通俗版</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagram.css">
+</head>
+<body>
+
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+<defs>
+<marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="var(--fig-line)"/></marker>
+<marker id="arwA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="var(--fig-1)"/></marker>
+<marker id="arwB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="var(--fig-2)"/></marker>
+<marker id="arwC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="var(--fig-3)"/></marker>
+</defs>
+</svg>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="back-link" href="../../index.html">门户</a>
+    <span class="crumb-sep">/</span>
+    <a class="back-link" href="index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      图解目录
+    </a>
+    <span class="crumb-sep">/</span>
+    <span class="topic-name">图解 Agent</span>
+    <span class="topic-meta">8 篇 · 通俗讲解</span>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅色">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>八篇目录</h4>
+    <ol id="toc-list"></ol>
+  </aside>
+
+  <article class="article">
+    <header>
+      <h1>图解 Agent</h1>
+      <p class="lede">每个概念都用一句话说结论、一个比喻打底、一张图讲结构。图示全部手绘 SVG，不引用原站文字。</p>
+    </header>
+
+    <div class="sec-label">一 · 概念与生态</div>
+
+    <section class="topic" id="a1">
+      <h2><span class="idx">01</span>AI Agent 到底是什么</h2>
+      <p class="oneline"><b>一句话：</b>Agent = 大模型 + 一套能动手的工具 + 一个「想 → 做 → 看 → 再想」的循环，用来自动完成需要好几步才做得完的事。</p>
+      <p class="analogy">打比方：普通对话像问路，对方丢一句「往东走」就完事；Agent 像你雇了个跑腿的——他会自己出门、看路牌、发现走错就折回来重走，直到把东西送到你手上。</p>
+
+      <figure class="fig">
+        <svg viewBox="0 0 680 250" role="img" aria-label="普通问答与 Agent 循环的结构对比">
+          <text class="f-tb f-mid" x="112" y="26">普通对话</text>
+          <rect class="f-box" x="30" y="50" width="72" height="34" rx="7"/>
+          <text class="f-t f-mid" x="66" y="72">提问</text>
+          <rect class="f-box" x="130" y="50" width="72" height="34" rx="7"/>
+          <text class="f-t f-mid" x="166" y="72">一次回答</text>
+          <path class="f-ln" d="M102 67H126" marker-end="url(#arw)"/>
+          <text class="f-tm f-mid" x="114" y="108">走完就结束</text>
+          <line class="f-dash" x1="228" y1="30" x2="228" y2="216"/>
+
+          <text class="f-tb f-mid" x="460" y="26">Agent</text>
+          <rect class="f-b1" x="262" y="44" width="88" height="34" rx="7"/>
+          <text class="f-t f-mid" x="306" y="66">目标</text>
+          <rect class="f-b1" x="372" y="44" width="96" height="34" rx="7"/>
+          <text class="f-t f-mid" x="420" y="66">模型思考</text>
+          <rect class="f-b1" x="486" y="44" width="96" height="34" rx="7"/>
+          <text class="f-t f-mid" x="534" y="66">调用工具</text>
+          <rect class="f-b1" x="486" y="132" width="96" height="34" rx="7"/>
+          <text class="f-t f-mid" x="534" y="154">看结果</text>
+          <rect class="f-box" x="372" y="132" width="96" height="34" rx="7"/>
+          <text class="f-t f-mid" x="420" y="154">够了吗</text>
+          <rect class="f-b3" x="262" y="132" width="88" height="34" rx="7"/>
+          <text class="f-t f-mid" x="306" y="154">交付</text>
+
+          <path class="f-ln1" d="M350 61H368" marker-end="url(#arwA)"/>
+          <path class="f-ln1" d="M468 61H482" marker-end="url(#arwA)"/>
+          <path class="f-ln1" d="M534 78V128" marker-end="url(#arwA)"/>
+          <path class="f-ln1" d="M484 149H472" marker-end="url(#arwA)"/>
+          <path class="f-ln1" d="M420 130V82" marker-end="url(#arwA)"/>
+          <path class="f-ln3" d="M370 149H354" marker-end="url(#arwC)"/>
+          <text class="f-tm" x="430" y="108">不够，再来一轮</text>
+          <text class="f-tm" x="366" y="172">够了</text>
+          <text class="f-tm f-mid" x="460" y="204">报错、空结果、找不到文件，都是下一轮的输入</text>
+        </svg>
+        <figcaption>图 1-1　普通对话是一条直线；Agent 是一个带出口的环，环里每一圈都能看到上一圈的结果</figcaption>
+      </figure>
+
+      <div class="two-col">
+        <div>
+          <h4>拆成四件事看</h4>
+          <ol>
+            <li><strong>模型</strong>：判断下一步做什么，不负责动手</li>
+            <li><strong>工具</strong>：真正执行——读写文件、发请求、跑命令</li>
+            <li><strong>循环</strong>：把执行结果塞回去，让模型重新判断</li>
+            <li><strong>停止条件</strong>：做完 / 超预算 / 该问人了</li>
+          </ol>
+        </div>
+        <div>
+          <h4>为什么它常常「不靠谱」</h4>
+          <ul>
+            <li>能力下限由模型定，上限由工具和校验定</li>
+            <li>没有验收手段时，它无法知道自己做对没有</li>
+            <li>工具太少 → 只能空想；工具太多 → 乱选</li>
+          </ul>
+        </div>
+      </div>
+      <div class="pitfall"><b>坑：</b>一上来就追求「全自动」。先让它做一条能被验证的短链路，比给它二十个工具更有用。</div>
+    </section>
+
+    <section class="topic" id="a2">
+      <h2><span class="idx">02</span>OpenClaw 这类个人助理，多出来的那几层是什么</h2>
+      <p class="oneline"><b>一句话：</b>它是一层跑在你自己机器上的「总机」——把聊天软件、命令行这些入口接进来，再转给一个能操作本机工具的 Agent。</p>
+      <p class="analogy">打比方：像公司前台。你在微信、Telegram、终端里都能找到同一个接线员；他记得你上午说过什么，能帮你开浏览器、改文件、到点提醒你。</p>
+
+      <figure class="fig">
+        <svg viewBox="0 0 680 290" role="img" aria-label="个人助理网关的分层结构">
+          <rect class="f-box" x="20" y="16" width="145" height="30" rx="6"/>
+          <text class="f-t f-mid" x="92" y="36">聊天软件</text>
+          <rect class="f-box" x="185" y="16" width="145" height="30" rx="6"/>
+          <text class="f-t f-mid" x="257" y="36">邮件 / 表单</text>
+          <rect class="f-box" x="350" y="16" width="145" height="30" rx="6"/>
+          <text class="f-t f-mid" x="422" y="36">终端 CLI</text>
+          <rect class="f-box" x="515" y="16" width="145" height="30" rx="6"/>
+          <text class="f-t f-mid" x="587" y="36">定时任务</text>
+          <text class="f-tm" x="20" y="12">① 入口层：消息从哪儿来</text>
+
+          <path class="f-ln" d="M92 46V70" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M257 46V70" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M422 46V70" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M587 46V70" marker-end="url(#arw)"/>
+
+          <rect class="f-b1" x="20" y="74" width="640" height="38" rx="7"/>
+          <text class="f-tb f-mid" x="340" y="98">本地网关：收消息 · 排队 · 鉴权 · 分流到对应会话</text>
+
+          <path class="f-ln1" d="M340 112V140" marker-end="url(#arwA)"/>
+
+          <rect class="f-b1" x="20" y="144" width="310" height="38" rx="7"/>
+          <text class="f-t f-mid" x="175" y="168">Agent 内核：模型 + 工具循环</text>
+          <rect class="f-b3" x="350" y="144" width="310" height="38" rx="7"/>
+          <text class="f-t f-mid" x="505" y="168">记忆：落在本地的笔记与索引</text>
+
+          <path class="f-ln1" d="M175 182V206" marker-end="url(#arwA)"/>
+          <path class="f-ln3" d="M505 182V206" marker-end="url(#arwC)"/>
+
+          <rect class="f-box" x="20" y="210" width="145" height="32" rx="6"/>
+          <text class="f-t f-mid" x="92" y="231">Shell 命令</text>
+          <rect class="f-box" x="185" y="210" width="145" height="32" rx="6"/>
+          <text class="f-t f-mid" x="257" y="231">读写文件</text>
+          <rect class="f-box" x="350" y="210" width="145" height="32" rx="6"/>
+          <text class="f-t f-mid" x="422" y="231">浏览器</text>
+          <rect class="f-box" x="515" y="210" width="145" height="32" rx="6"/>
+          <text class="f-t f-mid" x="587" y="231">外部 API</text>
+          <text class="f-tm" x="20" y="264">② 执行层：真正改动机器的地方，也是唯一的风险面</text>
+        </svg>
+        <figcaption>图 1-2　个人助理类产品的共同骨架：多渠道入口 → 网关 → 内核 → 本机执行面，记忆留在本地</figcaption>
+      </figure>
+
+      <div class="two-col">
+        <div>
+          <h4>它比网页版多出来的三样</h4>
+          <ul>
+            <li><strong>常驻</strong>：不用你打开网页，消息来了就干活</li>
+            <li><strong>本机权限</strong>：能真的动你的文件和命令行</li>
+            <li><strong>跨会话记忆</strong>：上午的上下文下午还认得</li>
+          </ul>
+        </div>
+        <div>
+          <h4>风险也集中在这三样</h4>
+          <ul>
+            <li>能跑 shell 就能改你的机器，权限要给到最小</li>
+            <li>工作目录要限定，危险命令要白名单</li>
+            <li>外部消息进来等于「陌生输入」，要防注入</li>
+          </ul>
+        </div>
+      </div>
+      <table class="cmp">
+        <tr><th>目录 / 分区</th><th>装什么</th><th>为什么单独放</th></tr>
+        <tr><td>配置</td><td>渠道、模型、权限、网关参数</td><td>部署差异都集中在这里</td></tr>
+        <tr><td>技能</td><td>可复用的做法与脚本</td><td>按需加载，不占常驻上下文</td></tr>
+        <tr><td>记忆</td><td>笔记、偏好、历史结论</td><td>要能被人直接读、直接改</td></tr>
+        <tr><td>工作区</td><td>它实际读写的文件</td><td>出错时能一眼看出动过什么</td></tr>
+      </table>
+
+      <p><strong>和 Coze、n8n 的区别：</strong>那两类是「你去平台里搭流程」，节点和权限都是平台给的；这类个人助理是「住在你自己机器上的常驻进程」，能力边界跟着本机走，代价是运维和安全都归你。选择取决于你要的是「连一堆 SaaS」还是「动我自己的电脑」。</p>
+
+      <div class="pitfall"><b>坑（为什么这类东西特别烧 token）：</b>① 它每轮都要带系统提示词、技能清单、记忆摘要，底噪本来就高；② 消息触发意味着「话多」，每条消息都起一轮；③ 工具结果（网页、文件、命令输出）动辄几千 token 回灌。想省钱只能从「少带、少读、早截断」下手，而不是省着说话。</div>
+    </section>
+
+    <section class="topic" id="a3">
+      <h2><span class="idx">03</span>RAG 检索增强：先查资料再回答</h2>
+      <p class="oneline"><b>一句话：</b>把文档切成小块存起来，提问时先捞出最相关的几块塞进提示词，再让模型照着这些材料作答。</p>
+      <p class="analogy">打比方：开卷考试。模型是考生，索引是书的目录加便签，检索是翻到相关页，生成是照着那几页写答案。</p>
+
+      <figure class="fig">
+        <svg viewBox="0 0 680 345" role="img" aria-label="RAG 的离线建库与在线检索两条流程">
+          <rect class="f-b1" x="30" y="14" width="270" height="26" rx="6"/>
+          <text class="f-ts f-mid" x="165" y="32">离线：建库（做一次，之后增量更新）</text>
+          <rect class="f-b3" x="380" y="14" width="270" height="26" rx="6"/>
+          <text class="f-ts f-mid" x="515" y="32">在线：每次提问都跑一遍</text>
+
+          <rect class="f-box" x="60" y="52" width="210" height="30" rx="6"/><text class="f-t f-mid" x="165" y="72">原始文档</text>
+          <rect class="f-box" x="60" y="94" width="210" height="30" rx="6"/><text class="f-t f-mid" x="165" y="114">切块（保留标题与上下文）</text>
+          <rect class="f-box" x="60" y="136" width="210" height="30" rx="6"/><text class="f-t f-mid" x="165" y="156">向量化</text>
+          <rect class="f-b1" x="60" y="178" width="210" height="30" rx="6"/><text class="f-t f-mid" x="165" y="198">写入索引（向量 + 原文）</text>
+          <rect class="f-box" x="60" y="220" width="210" height="30" rx="6"/><text class="f-t f-mid" x="165" y="240">版本更新与删除</text>
+          <path class="f-ln" d="M165 82V92" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M165 124V134" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M165 166V176" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M165 208V218" marker-end="url(#arw)"/>
+
+          <rect class="f-box" x="410" y="52" width="210" height="30" rx="6"/><text class="f-t f-mid" x="515" y="72">用户问题</text>
+          <rect class="f-box" x="410" y="94" width="210" height="30" rx="6"/><text class="f-t f-mid" x="515" y="114">改写 / 扩展（可选）</text>
+          <rect class="f-box" x="410" y="136" width="210" height="30" rx="6"/><text class="f-t f-mid" x="515" y="156">召回 Top-K 候选</text>
+          <rect class="f-box" x="410" y="178" width="210" height="30" rx="6"/><text class="f-t f-mid" x="515" y="198">重排、去重、截断</text>
+          <rect class="f-b3" x="410" y="220" width="210" height="30" rx="6"/><text class="f-t f-mid" x="515" y="240">拼进提示词</text>
+          <path class="f-ln" d="M515 82V92" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M515 124V134" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M515 166V176" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M515 208V218" marker-end="url(#arw)"/>
+
+          <path class="f-dash1" d="M272 193C330 193 340 151 406 151" marker-end="url(#arwA)"/>
+          <text class="f-tm f-mid" x="340" y="176">查库</text>
+
+          <rect class="f-b1" x="60" y="278" width="560" height="34" rx="7"/>
+          <text class="f-tb f-mid" x="340" y="300">模型输出：答案 + 出处（能点回去核对）</text>
+          <path class="f-ln3" d="M515 252V274" marker-end="url(#arwC)"/>
+        </svg>
+        <figcaption>图 1-3　左半边是「备料」，右半边是「现炒」；两条线唯一的接口就是那个索引</figcaption>
+      </figure>
+
+      <div class="two-col">
+        <div>
+          <h4>效果由谁决定</h4>
+          <ul>
+            <li><strong>检索端决定天花板</strong>：没捞到，模型只能编</li>
+            <li>生成端只决定「兑现率」：材料有了，答得好不好</li>
+            <li>所以优化顺序永远是：切块 → 召回 → 重排 → 提示</li>
+          </ul>
+        </div>
+        <div>
+          <h4>最常见的三个坑</h4>
+          <ul>
+            <li>切太碎 → 上下文断了；切太大 → 相似度被稀释</li>
+            <li>只做向量召回，对编号、专有名词不敏感</li>
+            <li>数据更新了索引没更新，答的还是老版本</li>
+          </ul>
+        </div>
+      </div>
+      <table class="cmp">
+        <tr><th>维度</th><th>微调</th><th>RAG</th></tr>
+        <tr><td>改的是</td><td>模型的参数与说话方式</td><td>模型外面挂的资料库</td></tr>
+        <tr><td>知识更新</td><td>要重新训练，天级到周级</td><td>改文档、重建索引，分钟级</td></tr>
+        <tr><td>能否溯源</td><td>不能，答案从参数里出来</td><td>能，给出处可核对</td></tr>
+        <tr><td>适合</td><td>格式、语气、固定任务的稳定性</td><td>私有知识、频繁变动的事实</td></tr>
+      </table>
+      <p>两者不是二选一：常见组合是<strong>微调管「怎么说」，RAG 管「说什么」</strong>。</p>
+
+      <div class="two-col">
+        <div>
+          <h4>切块策略，从糙到细</h4>
+          <ol>
+            <li>固定长度切（最快，最伤语义）</li>
+            <li>按分隔符递归切（段落 → 句子）</li>
+            <li>按文档结构切（标题、表格、代码块各自成块）</li>
+            <li>语义切（按话题漂移找边界）</li>
+            <li>让模型判断怎么切（贵，特殊场景才用）</li>
+          </ol>
+        </div>
+        <div>
+          <h4>Re-rank 为什么有效</h4>
+          <ul>
+            <li>召回阶段是「粗筛」：双塔各自编码，快但粗糙</li>
+            <li>重排是「精读」：查询和候选一起进模型逐条打分</li>
+            <li>代价是慢——所以只对 Top-20/50 做，不对全库做</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="pitfall"><b>坑：</b>先别急着换更大的模型。把 100 条问题连同「正确出处」标好，跑一遍看召回率，通常比换模型收益大得多。</div>
+    </section>
+
+    <section class="topic" id="a4">
+      <h2><span class="idx">04</span>GraphRAG 与 LightRAG：从「翻书页」到「看关系图」</h2>
+      <p class="oneline"><b>一句话：</b>两者都是把「一堆文本块」升级成「有结构的索引」——GraphRAG 抽实体和关系建图、再对社区写摘要；LightRAG 走轻量路线，用更便宜的图结构加双层检索。</p>
+      <p class="analogy">打比方：一堆散落的书页 vs 一张人物关系图。问「A 和 B 到底什么关系」，翻书页得碰运气；看关系图一眼就懂。</p>
+
+      <figure class="fig">
+        <svg viewBox="0 0 680 285" role="img" aria-label="块检索与图谱检索两条路线对比">
+          <text class="f-tm" x="12" y="24">① 块检索（LightRAG 的轻量路线，本质还是找相似段落）</text>
+          <rect class="f-b3" x="12" y="36" width="120" height="34" rx="6"/><text class="f-t f-mid" x="72" y="58">问题</text>
+          <rect class="f-box" x="148" y="36" width="120" height="34" rx="6"/><text class="f-t f-mid" x="208" y="58">向量召回</text>
+          <rect class="f-box" x="284" y="36" width="120" height="34" rx="6"/><text class="f-t f-mid" x="344" y="58">相似段落</text>
+          <rect class="f-box" x="420" y="36" width="120" height="34" rx="6"/><text class="f-t f-mid" x="480" y="58">拼进提示</text>
+          <rect class="f-b3" x="556" y="36" width="112" height="34" rx="6"/><text class="f-t f-mid" x="612" y="58">答案</text>
+          <path class="f-ln3" d="M132 53H144" marker-end="url(#arwC)"/>
+          <path class="f-ln" d="M268 53H280" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M404 53H416" marker-end="url(#arw)"/>
+          <path class="f-ln3" d="M540 53H552" marker-end="url(#arwC)"/>
+          <text class="f-tm f-mid" x="340" y="90">快、便宜；但看不见「整体讲了什么」</text>
+
+          <text class="f-tm" x="12" y="128">② 图谱检索（GraphRAG 路线，多了建图与摘要这一层）</text>
+          <rect class="f-b1" x="12" y="140" width="120" height="34" rx="6"/><text class="f-t f-mid" x="72" y="162">问题</text>
+          <rect class="f-box" x="148" y="140" width="120" height="34" rx="6"/><text class="f-t f-mid" x="208" y="162">实体链接</text>
+          <rect class="f-box" x="284" y="140" width="120" height="34" rx="6"/><text class="f-t f-mid" x="344" y="162">邻域子图</text>
+          <rect class="f-box" x="420" y="140" width="120" height="34" rx="6"/><text class="f-t f-mid" x="480" y="162">社区摘要</text>
+          <rect class="f-b1" x="556" y="140" width="112" height="34" rx="6"/><text class="f-t f-mid" x="612" y="162">答案</text>
+          <path class="f-ln1" d="M132 157H144" marker-end="url(#arwA)"/>
+          <path class="f-ln" d="M268 157H280" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M404 157H416" marker-end="url(#arw)"/>
+          <path class="f-ln1" d="M540 157H552" marker-end="url(#arwA)"/>
+          <text class="f-tm f-mid" x="340" y="194">慢、贵；换来的是跨段落归纳和全局视角</text>
+
+          <rect class="f-box" x="12" y="212" width="656" height="56" rx="8"/>
+          <text class="f-t" x="30" y="235">离线那一段才是成本大头：抽实体 → 建关系 → 聚类成社区 → 给每个社区写摘要。</text>
+          <text class="f-t" x="30" y="256">数据一变，图和相关摘要都要重建 —— 这才是选型时该算的账。</text>
+        </svg>
+        <figcaption>图 1-4　同一批文档，两种索引方式；区别不在「谁更先进」，在于你的问题需要「那一段」还是「那一片」</figcaption>
+      </figure>
+
+      <table class="cmp">
+        <tr><th>问题形态</th><th>合适的选择</th><th>原因</th></tr>
+        <tr><td>能定位到具体条款</td><td>普通向量检索</td><td>答案就在某一段里，图谱是浪费</td></tr>
+        <tr><td>跨文档归纳、趋势总结</td><td>图谱 + 社区摘要</td><td>需要先有全局视角再回答</td></tr>
+        <tr><td>实体关系类问答</td><td>图谱邻域检索</td><td>关系本身就在边上，翻文本对不上</td></tr>
+        <tr><td>数据天天变</td><td>轻量方案</td><td>重建成本决定你能不能持续维护</td></tr>
+      </table>
+
+      <div class="two-col">
+        <div>
+          <h4>传统 RAG 的三个硬伤</h4>
+          <ul>
+            <li><strong>多跳推理</strong>：答案要串三份文档才拼得出来，单块召回给不了</li>
+            <li><strong>全局问题</strong>：「这批材料的主要矛盾是什么」——没有哪一块能回答</li>
+            <li><strong>语义断裂</strong>：切块把因果链切断，每块都像断章</li>
+          </ul>
+        </div>
+        <div>
+          <h4>GraphRAG 索引五步</h4>
+          <ol>
+            <li>切块</li>
+            <li>抽实体与关系（三元组）</li>
+            <li>实体消歧、合并同义</li>
+            <li>图聚类成「社区」</li>
+            <li>给每个社区写摘要（层级化）</li>
+          </ol>
+        </div>
+      </div>
+
+      <p><strong>LightRAG 省在哪：</strong>它不追求把整本书变成层级摘要，而是建一张更轻的图，再用<strong>双层检索</strong>——低层按具体实体和关系找细节，高层按主题关键词找概要，两种结果一起给模型。查询模式也就能切成「局部 / 全局 / 混合 / 朴素」四档，按问题类型选，不必每次都跑最贵的那一档。</p>
+
+      <div class="pitfall"><b>坑：</b>图谱的上限由实体抽取质量决定——抽错一个实体，后面所有关系都是错的，而且错得很自信。实体消歧做不好，图上会同时存在五个「同一家公司」。</div>
+    </section>
+    <div class="sec-label">二 · 工程方法论</div>
+
+    <section class="topic" id="a5">
+      <h2><span class="idx">05</span>Harness Engineering：真正该改的是模型外面那层壳</h2>
+      <p class="oneline"><b>一句话：</b>Harness 指模型外面那层脚手架——怎么给它上下文、给什么工具、循环怎么转、结果怎么验。Harness Engineering 就是把功夫花在这层，而不是反复调措辞。</p>
+      <p class="analogy">打比方：模型是发动机，Harness 是底盘、变速箱和方向盘。同一台发动机装在不同车上，跑出来的成绩完全不是一回事。</p>
+
+      <figure class="fig">
+        <svg viewBox="0 0 680 270" role="img" aria-label="模型层、Harness 六项能力与环境层的结构">
+          <rect class="f-box" x="56" y="18" width="380" height="40" rx="8"/>
+          <text class="f-tb f-mid" x="246" y="43">模型：能力上限，你改不了</text>
+
+          <rect class="f-b1" x="56" y="68" width="380" height="104" rx="8"/>
+          <text class="f-tb f-mid" x="246" y="88">Harness：这层才是你的活</text>
+          <rect class="f-box" x="68" y="98" width="110" height="26" rx="5"/><text class="f-tm f-mid" x="123" y="115">上下文管理</text>
+          <rect class="f-box" x="188" y="98" width="110" height="26" rx="5"/><text class="f-tm f-mid" x="243" y="115">工具调用</text>
+          <rect class="f-box" x="308" y="98" width="110" height="26" rx="5"/><text class="f-tm f-mid" x="363" y="115">任务编排</text>
+          <rect class="f-box" x="68" y="134" width="110" height="26" rx="5"/><text class="f-tm f-mid" x="123" y="151">记忆与状态</text>
+          <rect class="f-box" x="188" y="134" width="110" height="26" rx="5"/><text class="f-tm f-mid" x="243" y="151">评估与观测</text>
+          <rect class="f-box" x="308" y="134" width="110" height="26" rx="5"/><text class="f-tm f-mid" x="363" y="151">约束与恢复</text>
+
+          <rect class="f-box" x="56" y="184" width="380" height="40" rx="8"/>
+          <text class="f-tb f-mid" x="246" y="209">环境：仓库 · 测试 · CI · 权限</text>
+
+          <path class="f-dash" d="M462 34V210"/>
+          <path class="f-ln" d="M448 43H458" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M448 204H458" marker-end="url(#arw)"/>
+          <text class="f-t" x="474" y="104">同一批模型，</text>
+          <text class="f-t" x="474" y="126">换一套 Harness，</text>
+          <text class="f-t" x="474" y="148">产出差一个档</text>
+          <text class="f-tm" x="56" y="248">换底盘比换发动机容易见效；六项里缺哪项，任务就会在哪项上翻车</text>
+        </svg>
+        <figcaption>图 1-5　中间那层是六项能力的组合体，不是单一开关；所谓「调优」九成时间花在这里</figcaption>
+      </figure>
+
+      <div class="two-col">
+        <div>
+          <h4>四件具体要做的事</h4>
+          <ul>
+            <li><strong>上下文装配</strong>：该给哪些文件、规则、历史，什么时候给</li>
+            <li><strong>工具集</strong>：读、写、搜、跑测试，每个都要能被验证</li>
+            <li><strong>循环控制</strong>：重试几次、预算多少、何时打断</li>
+            <li><strong>校验</strong>：测试、类型检查、diff 审查</li>
+          </ul>
+        </div>
+        <div>
+          <h4>两个反直觉的结论</h4>
+          <ul>
+            <li>工具越多不一定越好，选错的概率会上升</li>
+            <li>上下文不是越多越好，塞满了反而淹掉关键信息</li>
+          </ul>
+        </div>
+      </div>
+      <p><strong>这层真正难的地方，五个都在「人」这一侧：</strong></p>
+      <ol>
+        <li>跑久了会越走越偏——初期决定没人复核，错误一路累积</li>
+        <li>自己给自己打分总是偏乐观——评分标准必须外部化</li>
+        <li>失败了工程师该干什么——是修提示词、补工具，还是改任务切分，很难判断</li>
+        <li>规范文件越写越长，Agent 反而更糊涂——规则之间开始互相打架</li>
+        <li>代码越堆越烂，技术债没人还——快是快了，可维护性在流失</li>
+      </ol>
+      <p>还有一个反直觉的现象：<strong>让 Agent 用「老一点、稳定一点」的技术栈，成功率往往更高</strong>。因为训练语料里这类代码更多、API 更稳定、它踩过的坑更少。追新是人的偏好，不一定是任务的偏好。</p>
+
+      <div class="pitfall"><b>坑：</b>只堆工具、不做校验，Agent 会「越改越错还很有信心」——因为它没有任何反馈告诉它错了。</div>
+    </section>
+
+    <section class="topic" id="a6">
+      <h2><span class="idx">06</span>Loop Engineering：从「写提示词」到「设计循环」</h2>
+      <p class="oneline"><b>一句话：</b>Prompt → Context → Loop 这三代，本质是让人的角色从「替模型想每一步」退到「定标准、看结果」。</p>
+      <p class="analogy">打比方：Prompt 像你手把手教同事做一遍；Context 像把资料全摊在他桌上；Loop 像给他一张验收清单和一台能跑的测试机，让他自己迭代到你满意。</p>
+
+      <figure class="fig">
+        <svg viewBox="0 0 680 250" role="img" aria-label="Prompt、Context、Loop 三代的关注点与人机分工变化">
+          <rect class="f-box" x="20" y="26" width="196" height="34" rx="7"/>
+          <text class="f-tb f-mid" x="118" y="48">Prompt 时代</text>
+          <rect class="f-box" x="236" y="26" width="196" height="34" rx="7"/>
+          <text class="f-tb f-mid" x="334" y="48">Context 时代</text>
+          <rect class="f-b1" x="452" y="26" width="196" height="34" rx="7"/>
+          <text class="f-tb f-mid" x="550" y="48">Loop 时代</text>
+          <path class="f-ln" d="M216 43H232" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M432 43H448" marker-end="url(#arw)"/>
+
+          <text class="f-tm f-mid" x="118" y="80">把话说清楚</text>
+          <text class="f-tm f-mid" x="334" y="80">把材料喂足</text>
+          <text class="f-tm f-mid" x="550" y="80">把标准定死，让它自己转</text>
+
+          <rect class="f-b1" x="20" y="96" width="152" height="18" rx="4"/>
+          <rect class="f-b2" x="20" y="120" width="44" height="18" rx="4"/>
+          <rect class="f-b1" x="236" y="96" width="102" height="18" rx="4"/>
+          <rect class="f-b2" x="236" y="120" width="94" height="18" rx="4"/>
+          <rect class="f-b1" x="452" y="96" width="46" height="18" rx="4"/>
+          <rect class="f-b2" x="452" y="120" width="150" height="18" rx="4"/>
+
+          <text class="f-tm f-mid" x="118" y="160">人写措辞</text>
+          <text class="f-tm f-mid" x="334" y="160">人组织文件</text>
+          <text class="f-tm f-mid" x="550" y="160">人写验收，机器跑</text>
+
+          <text class="f-tm" x="20" y="196">■ 蓝色 = 人负责的部分　　■ 橙色 = 机器自己负责的部分</text>
+          <line class="f-dash" x1="20" y1="212" x2="660" y2="212"/>
+          <text class="f-t" x="20" y="236">变化的是分工，不是难度：人从「写」退到「判」，但判的标准必须写死。</text>
+        </svg>
+        <figcaption>图 1-6　三代不是替代关系，是重心迁移；蓝条变短的前提是橙条那边真有东西能自转</figcaption>
+      </figure>
+
+      <div class="two-col">
+        <div>
+          <h4>为什么会出现这个转变</h4>
+          <ul>
+            <li>模型能力够强后，瓶颈从「说不清」变成「验不了」</li>
+            <li>上下文窗口再大，也追不上一个会自己跑测试的循环</li>
+          </ul>
+        </div>
+        <div>
+          <h4>什么情况下别急着上 Loop</h4>
+          <ul>
+            <li>任务一次就能做完，循环纯属加开销</li>
+            <li>验收无法自动化，循环只会空转</li>
+          </ul>
+        </div>
+      </div>
+      <table class="cmp">
+        <tr><th>零件</th><th>解决什么</th><th>没有它会怎样</th></tr>
+        <tr><td>定时触发</td><td>让循环自己转起来</td><td>还是得你按一下，等于手动</td></tr>
+        <tr><td>独立工作副本</td><td>多个任务并行不打架</td><td>改同一个分支，互相覆盖</td></tr>
+        <tr><td>技能</td><td>把「怎么做」固定下来</td><td>每轮重新摸索，效果漂移</td></tr>
+        <tr><td>外部连接</td><td>够得着真实系统</td><td>只能在仓库里自娱自乐</td></tr>
+        <tr><td>子 Agent</td><td>写的人和查的人分开</td><td>自己查自己，永远通过</td></tr>
+        <tr><td>记忆</td><td>上一轮的经验下一轮还在</td><td>每次都从零开始踩同一个坑</td></tr>
+      </table>
+
+      <p><strong>三盆冷水，得先泼：</strong>① <strong>验证仍然归你</strong>——循环只负责产出，不负责担保；② <strong>理解债</strong>——越顺滑，你越不看代码，欠的债涨得越快；③ <strong>认知投降</strong>——最舒服的姿势最危险，长期不看 diff 会丧失判断力。</p>
+
+      <div class="pitfall"><b>坑：</b>没有自动验收的循环是空转——它会一直改，直到预算烧完，然后交给你一个「看起来很努力」的结果。</div>
+    </section>
+
+    <section class="topic" id="a7">
+      <h2><span class="idx">07</span>Loop Engineering 怎么落地：五步闭环</h2>
+      <p class="oneline"><b>一句话：</b>先定验收 → 跑单轮基线 → 加自动校验 → 设停止条件 → 记指标复盘。顺序不能换。</p>
+      <p class="analogy">打比方：带新人。先明确「什么算做完」，让他独立做一遍你看清问题在哪，再给他一套自检工具，约定什么时候必须停下来问，最后每周复盘。</p>
+
+      <figure class="fig">
+        <svg viewBox="0 0 680 200" role="img" aria-label="Loop Engineering 落地的五个步骤与反馈回路">
+          <rect class="f-b1" x="24" y="56" width="112" height="48" rx="7"/>
+          <text class="f-t f-mid" x="80" y="76">定验收标准</text><text class="f-tm f-mid" x="80" y="94">什么算做完</text>
+          <rect class="f-box" x="154" y="56" width="112" height="48" rx="7"/>
+          <text class="f-t f-mid" x="210" y="76">跑单轮基线</text><text class="f-tm f-mid" x="210" y="94">先知道病在哪</text>
+          <rect class="f-box" x="284" y="56" width="112" height="48" rx="7"/>
+          <text class="f-t f-mid" x="340" y="76">加自动校验</text><text class="f-tm f-mid" x="340" y="94">测试·构建·类型</text>
+          <rect class="f-box" x="414" y="56" width="112" height="48" rx="7"/>
+          <text class="f-t f-mid" x="470" y="76">设停止条件</text><text class="f-tm f-mid" x="470" y="94">轮数·预算·停滞</text>
+          <rect class="f-b3" x="544" y="56" width="112" height="48" rx="7"/>
+          <text class="f-t f-mid" x="600" y="76">记指标复盘</text><text class="f-tm f-mid" x="600" y="94">成功率·返工率</text>
+
+          <path class="f-ln" d="M136 80H150" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M266 80H280" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M396 80H410" marker-end="url(#arw)"/>
+          <path class="f-ln3" d="M526 80H540" marker-end="url(#arwC)"/>
+
+          <text class="f-tm f-mid" x="80" y="44">①</text>
+          <text class="f-tm f-mid" x="210" y="44">②</text>
+          <text class="f-tm f-mid" x="340" y="44">③</text>
+          <text class="f-tm f-mid" x="470" y="44">④</text>
+          <text class="f-tm f-mid" x="600" y="44">⑤</text>
+
+          <path class="f-dash1" d="M600 54V30H340V54" marker-end="url(#arwA)"/>
+          <text class="f-tm f-mid" x="470" y="24">复盘发现的问题，回到第 ③ 步补校验手段</text>
+
+          <text class="f-t" x="24" y="140">最小可用循环 = 一个任务 + 一个能跑的测试 + 一个轮数上限。三样凑齐就能开，缺一样就先别开。</text>
+          <text class="f-tm" x="24" y="166">验收标准必须是可执行的判据（测试通过、构建成功、输出符合 schema），不能是「感觉不错」。</text>
+        </svg>
+        <figcaption>图 1-7　五步里最容易跳过的是第 ① 步，跳过它的代价在第四步才显现：循环停不下来</figcaption>
+      </figure>
+
+      <div class="two-col">
+        <div>
+          <h4>停止条件至少写三种</h4>
+          <ul>
+            <li>轮数上限（防止反复失败）</li>
+            <li>预算上限（token / 时间）</li>
+            <li>停滞检测（连续两次改动无实质差异）</li>
+          </ul>
+        </div>
+        <div>
+          <h4>指标只看三个就够</h4>
+          <ul>
+            <li>一次通过率</li>
+            <li>平均迭代轮数（越低越省）</li>
+            <li>人工返工率（最能反映真实质量）</li>
+          </ul>
+        </div>
+      </div>
+      <div class="two-col">
+        <div>
+          <h4>先算一笔账：赚还是亏</h4>
+          <ul>
+            <li>省下的：重复性修改时间</li>
+            <li>花掉的：token 费 + 你的审查时间 + 返工</li>
+            <li>只要「审查时间」接近「自己写的时间」，这个 loop 就是亏的</li>
+          </ul>
+        </div>
+        <div>
+          <h4>没人盯着，安全怎么管</h4>
+          <ul>
+            <li>只给最小权限，危险命令走白名单</li>
+            <li>破坏性动作（删除、推送、上线）必须人工确认</li>
+            <li>独立工作副本 + 可回滚，出事只损失一轮</li>
+          </ul>
+        </div>
+      </div>
+      <div class="pitfall"><b>坑：</b>一次把五个环节全上，出问题不知道是哪一环。先跑通最小闭环，再一项一项加。</div>
+    </section>
+
+    <section class="topic" id="a8">
+      <h2><span class="idx">08</span>Graph Engineering：多 Agent 为什么画成图</h2>
+      <p class="oneline"><b>一句话：</b>把任务拆成节点（谁干）、用边表示数据流（传什么）、用条件边表示分支和回退（什么时候走哪条），整体是一张有向图。</p>
+      <p class="analogy">打比方：流水线 vs 车间。线性 Chain 是一条传送带，只能一路往前；图编排是车间，可以并行开工、可以返工、可以由质检把不良品打回上一道工序。</p>
+
+      <figure class="fig">
+        <svg viewBox="0 0 680 240" role="img" aria-label="带并行分支与回退边任务图">
+          <text class="f-tm" x="20" y="24">节点 = 一个明确职责；边 = 传什么数据；虚线 = 不满足条件才走的路</text>
+
+          <rect class="f-box" x="20" y="96" width="88" height="36" rx="7"/><text class="f-t f-mid" x="64" y="119">需求</text>
+          <rect class="f-box" x="126" y="96" width="88" height="36" rx="7"/><text class="f-t f-mid" x="170" y="119">拆解</text>
+          <rect class="f-box" x="248" y="42" width="96" height="36" rx="7"/><text class="f-t f-mid" x="296" y="65">检索资料</text>
+          <rect class="f-b1" x="248" y="150" width="96" height="36" rx="7"/><text class="f-t f-mid" x="296" y="173">编码</text>
+          <rect class="f-box" x="372" y="96" width="88" height="36" rx="7"/><text class="f-t f-mid" x="416" y="119">合并</text>
+          <rect class="f-box" x="478" y="96" width="88" height="36" rx="7"/><text class="f-t f-mid" x="522" y="119">审查</text>
+          <rect class="f-b3" x="584" y="96" width="76" height="36" rx="7"/><text class="f-t f-mid" x="622" y="119">交付</text>
+
+          <path class="f-ln" d="M108 114H122" marker-end="url(#arw)"/>
+          <path class="f-ln" d="M214 108C232 108 232 60 244 60" marker-end="url(#arw)"/>
+          <path class="f-ln1" d="M214 120C232 120 232 168 244 168" marker-end="url(#arwA)"/>
+          <path class="f-ln" d="M344 60C360 60 360 108 368 108" marker-end="url(#arw)"/>
+          <path class="f-ln1" d="M344 168C360 168 360 120 368 120" marker-end="url(#arwA)"/>
+          <path class="f-ln" d="M460 114H474" marker-end="url(#arw)"/>
+          <path class="f-ln3" d="M566 114H580" marker-end="url(#arwC)"/>
+
+          <path class="f-dash" d="M522 132V206H296V190" marker-end="url(#arwB)"/>
+          <text class="f-tm f-mid" x="410" y="200">不通过 → 带着审查意见打回重做</text>
+        </svg>
+        <figcaption>图 1-8　图编排的三个红利：可观测（卡在哪一眼看到）、可并行、可回退</figcaption>
+      </figure>
+
+      <div class="two-col">
+        <div>
+          <h4>什么时候值得画图</h4>
+          <ul>
+            <li>任务里有能并行的独立分支</li>
+            <li>需要质检节点把不合格的打回</li>
+            <li>步骤多于三四步，线性 Chain 表达不了</li>
+          </ul>
+        </div>
+        <div>
+          <h4>画完必须回答的问题</h4>
+          <ul>
+            <li>每个节点产出什么、谁消费</li>
+            <li>状态放在哪（图上传的那个对象）</li>
+            <li>哪条边会成环，怎么保证收敛</li>
+          </ul>
+        </div>
+      </div>
+      <p><strong>别把它和 LangGraph 混为一谈：</strong>Graph Engineering 是<em>方法论</em>——怎么把任务切成有依赖关系的节点；LangGraph 是实现它的<em>框架</em>——提供状态、节点、边、中断、检查点这些零件。你可以用别的框架、甚至手写一个循环来实现同一张图；反过来，用了 LangGraph 也不代表图就设计对了。</p>
+
+      <div class="pitfall"><b>坑：</b>图越画越大就没人维护。节点职责重叠会产生重复劳动——先画清「谁产出什么」，再谈编排框架。</div>
+    </section>
+
+  </article>
+</div>
+
+<footer class="foot">
+  <p>本页为按公开资料自行整理的通俗解读，未复制原站正文；图示为原创示意图。</p>
+  <p>涉及具体产品版本与实现细节的部分，请以官方文档为准。</p>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+
+  var items = document.querySelectorAll('.topic');
+  var list = document.getElementById('toc-list');
+  items.forEach(function (sec) {
+    var h = sec.querySelector('h2');
+    var n = sec.querySelector('.idx').textContent;
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + sec.id;
+    a.innerHTML = '<span>' + n + '</span>' + h.textContent.replace(/^\s*\d+\s*/, '');
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+  var links = list.querySelectorAll('a');
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        links.forEach(function (l) { l.classList.remove('active'); });
+        var cur = list.querySelector('a[href="#' + e.target.id + '"]');
+        if (cur) cur.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  items.forEach(function (s) { obs.observe(s); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 面试题 30 问 · 自答版</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="back-link" href="../index.html">门户</a>
+    <span class="crumb-sep">/</span>
+    <a class="back-link" href="index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      返回目录
+    </a>
+    <span class="crumb-sep">/</span>
+    <span class="topic-name">Agent 面试题</span>
+    <span class="topic-meta">30 题</span>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅色">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>题目目录</h4>
+    <ol id="toc-list"></ol>
+  </aside>
+
+  <article class="article">
+    <header>
+      <h1>Agent 面试题 · 30 问</h1>
+      <p class="lede">按真实面试追问路径排序：概念 → 架构 → 范式 → 记忆 → 多智能体 → 工程化与稳定性。答案以"能讲清原理 + 能说出取舍"为标准。</p>
+    </header>
+
+    <section class="qa" id="q1">
+      <div class="qa-head"><span class="qnum">1</span><h2>什么是 Agent？与大模型有什么本质不同？</h2></div>
+      <div class="answer">
+        <p><strong>一句话：</strong>大模型是无状态的条件概率函数，Agent 是「大模型 + 工具 + 循环 + 状态」构成的闭环系统。</p>
+        <p><strong>本质区别在控制流归属。</strong>LLM 的输出是<em>终点</em>——一次性给答案，答完即止；Agent 的输出是<em>动作</em>——调用工具、写入文件、发请求，动作的返回值再回灌给模型决定下一步。也就是说，路径由模型在运行时自己决定，而不是由人预先写死。</p>
+        <p><strong>判断标准</strong>（面试常用来反问）：它能不能自主决定调什么工具、调几次、什么时候停？只要这三件事由模型决定，就是 Agent；只要路径由代码写死，就只是带 LLM 的工作流。</p>
+        <p>补充一个常被忽略的点：Agent 的能力上限不只取决于模型，还取决于工具的设计和上下文的组织方式——同一模型在不同 Harness 下表现差异可以很大。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q2">
+      <div class="qa-head"><span class="qnum">2</span><h2>Agent 的基本架构由哪些核心组件构成？</h2></div>
+      <div class="answer">
+        <p>五件套，缺一不可：</p>
+        <ul>
+          <li><strong>推理内核</strong>：LLM，负责决策与生成。</li>
+          <li><strong>工具层</strong>：Tool / Skill / MCP，定义能力边界。模型不能做工具没暴露的事。</li>
+          <li><strong>记忆</strong>：短期（上下文窗口内的消息）与长期（向量库、KV、关系库）。</li>
+          <li><strong>控制循环</strong>：决定"思考—行动—观察"怎么迭代、何时停。ReAct、Plan-Execute 都属于这一层。</li>
+          <li><strong>执行环境</strong>：沙箱、权限、超时、Trace，决定它能在多大范围内"动手"。</li>
+        </ul>
+        <p>工程上还要叠三层：<strong>编排层</strong>（多 Agent 路由）、<strong>可观测层</strong>（trace/指标/回放）、<strong>护栏层</strong>（人工确认、内容审核）。面试如果只答前五个，通常会被追问"怎么保证线上不出事"。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q3">
+      <div class="qa-head"><span class="qnum">3</span><h2>Workflow、Agent、Tools 这三个的概念和区别介绍一下？</h2></div>
+      <div class="answer">
+        <p>三者是<strong>包含关系</strong>，不是并列关系。</p>
+        <ul>
+          <li><strong>Tool</strong>：原子能力，一个函数或一个 API，本身没有任何自主性。</li>
+          <li><strong>Workflow</strong>：人预先编排好的控制流（DAG 或状态机），路径确定、可测试、成本可预测。</li>
+          <li><strong>Agent</strong>：由模型在运行时决定路径，能处理未枚举的输入，但不确定、贵、难测。</li>
+        </ul>
+        <p>实际系统里三者共存：Agent 内部会调用 Workflow（比如"生成报告"这个子流程是固定编排的），Workflow 内部会调用 Tool。</p>
+        <p><strong>选型判据：</strong>流程稳定、输入同质 → 用 Workflow，别为了"智能"上 Agent；输入高度异质、路径无法穷举、需要多轮试错 → 用 Agent，但要配硬性步数上限和人工兜底。业界共识是先 Workflow 后 Agent，而不是反过来。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q4">
+      <div class="qa-head"><span class="qnum">4</span><h2>了解哪些其他的 Agent 设计范式？Agent 和 Workflow 的区别是什么？</h2></div>
+      <div class="answer">
+        <p><strong>常见范式：</strong>ReAct（思考-行动交替）、Plan-and-Execute（先规划再执行）、Reflection / Reflexion（执行后自我批评重试）、Router（先分类再分派）、Evaluator-Optimizer（生成-评审循环）、Orchestrator-Workers（主控拆任务给子 Agent）、Debate（多角色互评）。</p>
+        <p><strong>Agent 与 Workflow 的分界就一条：路径由谁决定。</strong>Workflow 在编译期确定（代码里写死了 if/else 和顺序），Agent 在运行期确定（模型现场生成下一步）。</p>
+        <p>由此派生出三个工程差异：Workflow 可单测、可估算成本、可预测时延；Agent 覆盖长尾但需要护栏、需要 Trace、成本方差大。所以线上常见形态是<strong>「外层 Workflow 兜底 + 内层 Agent 处理开放子任务」</strong>。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q5">
+      <div class="qa-head"><span class="qnum">5</span><h2>Agent 推理模式有哪些？ReAct 是啥？具体是怎么实现的？</h2></div>
+      <div class="answer">
+        <p><strong>推理模式：</strong>CoT（纯语言内推理，不接触外部世界）、ReAct（推理与动作交替）、Reflexion（失败后反思重试）、ToT（树状搜索多种推理路径）。</p>
+        <p><strong>ReAct = Reason + Act。</strong>核心是把"想"和"做"放进同一个循环里，让模型基于真实观察而不是想象推进。</p>
+        <p><strong>实现方式：</strong></p>
+        <ol>
+          <li>Prompt 里约定格式：<code>Thought / Action / Action Input / Observation</code>，并要求最终输出 <code>Final Answer</code>。</li>
+          <li>Runtime 解析模型输出，取出工具名和参数，校验后执行。</li>
+          <li>把执行结果作为 <code>Observation</code> 拼回消息列表，再次调用模型。</li>
+          <li>命中 <code>Final Answer</code> 或触达最大步数则退出。</li>
+        </ol>
+        <p><strong>工程要点：</strong>现在生产上基本不再用文本解析，而是改用原生 Function Calling（结构化输出更稳）；同时必须有最大步数、工具参数 schema 校验、解析失败重试，否则一次格式跑偏就整个循环崩掉。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q6">
+      <div class="qa-head"><span class="qnum">6</span><h2>ReAct、Plan-and-Execute、Reflection 三种范式有什么核心区别？实际项目中该如何选型？</h2></div>
+      <div class="answer">
+        <ul>
+          <li><strong>ReAct</strong>：每步重新决策。鲁棒、能应对环境变化，但步数多、token 贵、容易路径震荡。</li>
+          <li><strong>Plan-and-Execute</strong>：先出完整计划再逐步执行。省 token、全局性好、可并行，但计划一旦错了会一路错下去，必须有 replan 机制。</li>
+          <li><strong>Reflection</strong>：在产出后加一道评审。质量提升明显，代价是延迟翻倍，且容易陷入"自我肯定"空转。</li>
+        </ul>
+        <p><strong>选型：</strong>环境反馈多、需要探索（排障、调研）→ ReAct；任务能分解、步骤相对确定（报告生成、数据流水线）→ Plan-Execute；输出质量敏感（写作、代码、方案）→ 加 Reflection。</p>
+        <p>实践中很少单选，常见组合是：<strong>Plan 定骨架 + ReAct 执行单步 + Reflection 收尾</strong>，既控制成本又保住质量。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q7">
+      <div class="qa-head"><span class="qnum">7</span><h2>复杂任务怎么做的任务拆分？为什么要拆分？效果如何提升？</h2></div>
+      <div class="answer">
+        <p><strong>为什么要拆：</strong>上下文有限、长链推理会漂移、单步失败无法定位、无法并行。</p>
+        <p><strong>三种拆法：</strong>按目标做层次分解（总目标 → 子目标 → 原子动作）；按数据/文件切分（可并行，适合批量处理）；按阶段切分（调研 → 生成 → 校验）。</p>
+        <p><strong>效果提升来自三点机制：</strong>每步上下文更聚焦（信噪比高）、子任务可并行（总时延下降）、失败只污染单步可重试（不推翻全局）。</p>
+        <p><strong>落地关键：</strong>给每个子任务定义明确的输入输出契约（JSON schema），主控 Agent 只做路由和汇总，不参与具体推理。没有契约的拆分等于把混乱分散到多处。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q8">
+      <div class="qa-head"><span class="qnum">8</span><h2>请你介绍一下 AI Agent 的记忆机制，并说明在实际开发中应该如何设计记忆模块？</h2></div>
+      <div class="answer">
+        <p><strong>按功能分四类：</strong></p>
+        <ul>
+          <li><strong>工作记忆</strong>：当前窗口内的消息，对应人的短期注意。</li>
+          <li><strong>情节记忆</strong>：历史会话的摘要与事件，回答"上次我们聊到哪"。</li>
+          <li><strong>语义记忆</strong>：事实、偏好、领域知识，通常落向量库或 KV。</li>
+          <li><strong>程序记忆</strong>：工具用法、SOP、成功轨迹，回答"这类活该怎么干"。</li>
+        </ul>
+        <p><strong>设计四个决策点：</strong>写入（何时抽事实、如何去重、置信度打分）、读取（按当前任务检索 top-k，而不是全量注入）、遗忘（TTL、重要性衰减、冲突时新覆盖旧）、隔离（user / session / agent 三级命名空间，防串味）。</p>
+        <p>最常见的错误是"把记忆等同于塞历史"——真正的记忆模块是一套<strong>有写入策略和检索策略的存储</strong>，不是 message 数组。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q9">
+      <div class="qa-head"><span class="qnum">9</span><h2>Agent 的长短期记忆系统怎么做的？记忆是怎么存的？粒度是多少？怎么用的？</h2></div>
+      <div class="answer">
+        <p><strong>短期：</strong>窗口内 messages + 滚动摘要，落在会话表（Redis 做热数据、PG 做持久化）。粒度到"轮次"和"单次工具调用"。</p>
+        <p><strong>长期：</strong>三种存储组合使用——向量库存语义事实（可模糊检索）、KV/关系库存结构化偏好与实体（精确查询）、图库存关系（多跳推理）。</p>
+        <p><strong>粒度建议到"事件级摘要"</strong>，不要存原始 token 流：一条记忆 = 一句话事实 + metadata（user_id、时间、来源、置信度、访问次数）。太细检索噪声大，太粗丢失关键限定条件。</p>
+        <p><strong>怎么用：</strong>query 改写 → 混合检索（向量 + 关键词）→ 重排 → 按 token 预算截断 → 注入。同时要记录"这条记忆被用过且有效"，用于后续权重调整。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q10">
+      <div class="qa-head"><span class="qnum">10</span><h2>什么是 Multi-Agent？</h2></div>
+      <div class="answer">
+        <p>多个具备<strong>独立角色、独立工具集、独立上下文</strong>的 Agent 通过消息协作，完成单个 Agent 难以完成的任务。</p>
+        <p><strong>它真正的价值不是"更聪明"，而是三件事：</strong>上下文隔离（每个 Agent 只看自己那部分，信噪比高）、职责专精（工具和 prompt 都能针对性优化）、可并行（缩短总时延）。</p>
+        <p><strong>代价同样明确：</strong>通信开销、协调复杂度上升、错误会沿链路传播、调试难度陡增。所以判断要不要上 Multi-Agent 的标准是——<em>任务能否拆成低耦合子任务，且子任务所需的上下文确实互相干扰</em>。如果只是任务长，用单 Agent 加任务拆分就够了。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q11">
+      <div class="qa-head"><span class="qnum">11</span><h2>说说 Single-Agent 和 Multi-Agent 的设计方案？</h2></div>
+      <div class="answer">
+        <p><strong>Single-Agent（优先选）：</strong>一个 Agent + 多工具 + 强系统提示 + 代码层子流程编排。优点是简单、便宜、好调；缺点是工具一多就容易选错、上下文一长就漂。</p>
+        <p><strong>Multi-Agent 五种拓扑：</strong></p>
+        <ul>
+          <li><strong>Supervisor</strong>：主 Agent 分派任务、汇总结果。最常用。</li>
+          <li><strong>Hierarchical</strong>：多层主管，适合超长任务。</li>
+          <li><strong>Pipeline</strong>：固定流水线，本质是 Workflow + Agent 节点。</li>
+          <li><strong>Group Chat / Debate</strong>：共享黑板，适合创意与评审。</li>
+          <li><strong>Handoff / Swarm</strong>：按能力移交控制权，适合客服这类场景切换。</li>
+        </ul>
+        <p><strong>选择依据：</strong>子任务是否低耦合、是否需要不同权限/工具、能否并行、错误是否可容忍局部失败。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q12">
+      <div class="qa-head"><span class="qnum">12</span><h2>Agent 记忆压缩通常有哪些方法？</h2></div>
+      <div class="answer">
+        <ul>
+          <li><strong>滚动摘要</strong>：旧轮次压成摘要，保留最近 N 轮原文。最基础。</li>
+          <li><strong>分层摘要</strong>：轮次 → 阶段 → 全局三层，逐层收敛。</li>
+          <li><strong>选择性保留</strong>：系统约束、最近 N 轮、含决策/事实/待办的轮次优先，寒暄和重复内容直接丢。</li>
+          <li><strong>结构化抽取</strong>：把对话压成 facts / 待办 / 结论三张表，上下文从"叙事"变"状态"。</li>
+          <li><strong>工具输出裁剪</strong>：大结果只留关键字段，或只保留引用（文件路径、记录 ID），需要时再取。</li>
+          <li><strong>前缀复用</strong>：稳定前缀 + prompt caching，避免重复计费与重复计算。</li>
+        </ul>
+        <p><strong>验收标准：</strong>压缩后任务成功率不能掉。压缩是有损的，必须用离线评测守住这条线。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q13">
+      <div class="qa-head"><span class="qnum">13</span><h2>在工程实践中，为什么有时候选择「手搓」Agent，而不是直接用成熟框架？</h2></div>
+      <div class="answer">
+        <p><strong>三个理由：</strong></p>
+        <ul>
+          <li><strong>可见性</strong>：框架抽象层厚，出问题时看不到真正发给模型的 prompt 和完整消息序列，排查只能靠猜。</li>
+          <li><strong>控制力</strong>：上下文拼装顺序、停止条件、重试与降级策略、并发控制，这些恰恰是效果差异的来源，而框架往往不给改。</li>
+          <li><strong>稳定性</strong>：框架大版本升级经常破坏 API，黑盒重试还会带来不可控的成本。</li>
+        </ul>
+        <p><strong>判断标准：</strong>如果框架的默认编排正好是你要的，用框架效率更高；一旦要改控制流、要精细控制 token 与重试，手搓反而更快更稳。核心循环本身不过两三百行，成本被高估了。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q14">
+      <div class="qa-head"><span class="qnum">14</span><h2>如何赋予 LLM 规划能力？</h2></div>
+      <div class="answer">
+        <p>四个层面叠加，而不是指望模型一次规划对：</p>
+        <ul>
+          <li><strong>Prompt 层</strong>：任务分解模板、few-shot 计划示例、强制输出结构化 plan（步骤 + 依赖 + 验收）。</li>
+          <li><strong>检索层</strong>：给 planner 提供历史相似任务的计划、SOP 库，让它"借鉴"而不是凭空想。</li>
+          <li><strong>训练层</strong>：SFT 高质量规划轨迹；RL 用最终结果做奖励信号，优化整条计划。</li>
+          <li><strong>运行层</strong>：执行后 replan、失败反馈回灌、计划校验器（依赖是否成环、步骤是否可执行）。</li>
+        </ul>
+        <p>生产上最关键的是最后一条：<strong>把规划当成可迭代的产物，而不是一次性的输出</strong>。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q15">
+      <div class="qa-head"><span class="qnum">15</span><h2>讲讲 Agent 的反思机制？为什么要用反思？具体怎么实现？</h2></div>
+      <div class="answer">
+        <p><strong>是什么：</strong>执行一轮后，由模型自己（或另一个评审 Agent）按明确标准检查产物，产出问题清单与修正建议，再进入下一轮。</p>
+        <p><strong>为什么用：</strong>单次生成的质量有上限，而"检查"比"生成"容易——给一个已有答案挑毛病，模型表现通常好于从零写。反思能把低级错误（漏约束、事实错、格式不合规）在提交前拦下来。</p>
+        <p><strong>怎么实现：</strong>固定 rubric（评分维度 + 每条可判定的标准）→ 强制产出结构化问题列表 → 只针对问题重写对应部分，不要整篇重写 → 限制 2～3 轮。</p>
+        <p><strong>最大坑：</strong>没有外部信号时，模型会"自我肯定"式空转，越反思越自信。所以反思必须挂在可验证的信号上——测试是否通过、检索证据是否支持、校验器是否报错。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q16">
+      <div class="qa-head"><span class="qnum">16</span><h2>如何设计多 Agent 的协作与动态切换机制？</h2></div>
+      <div class="answer">
+        <p><strong>协作机制三件套：</strong>共享消息总线（黑板模式，谁写谁读有约定）、角色契约（每个 Agent 声明能力、输入输出 schema、可用工具）、任务队列（带优先级与依赖）。</p>
+        <p><strong>动态切换两种实现：</strong>一是<strong>分类器路由</strong>（小模型或规则先判定任务类型，再分派，快且可控）；二是<strong>主控 LLM 决策</strong>（灵活但贵、且可能选错）。生产上常用"规则兜底 + 模型决策"混合。</p>
+        <p><strong>Handoff 必须带状态快照</strong>：上下文摘要 + 已完成事项 + 未决问题 + 相关 ID，否则接手方要从零猜。同时要限制移交次数、维护移交链，防止两个 Agent 互相踢皮球——这是 Multi-Agent 最典型的翻车方式。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q17">
+      <div class="qa-head"><span class="qnum">17</span><h2>Agent 的上下文工程怎么设计？</h2></div>
+      <div class="answer">
+        <p>把窗口当<strong>预算</strong>来分配，而不是当容器来填。六个动作：</p>
+        <ul>
+          <li><strong>分层</strong>：系统约束 / 任务目标 / 证据材料 / 历史对话，四层各有配额。</li>
+          <li><strong>检索注入</strong>：按相关度取，不搞全量塞入。</li>
+          <li><strong>压缩</strong>：摘要 + 结构化，把叙事变成状态。</li>
+          <li><strong>排序</strong>：关键约束放头尾，规避 lost-in-the-middle。</li>
+          <li><strong>裁剪工具输出</strong>：只留决策需要的字段。</li>
+          <li><strong>稳定前缀</strong>：固定不变的部分放前面，命中 prompt cache 省时省钱。</li>
+        </ul>
+        <p><strong>衡量指标：</strong>任务成功率、单任务 token 成本、首字延迟。三者要一起看，单看任何一个都会做出错误优化。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q18">
+      <div class="qa-head"><span class="qnum">18</span><h2>Agent 的多轮对话状态如何管理？如何防止跑偏并支持中断恢复？</h2></div>
+      <div class="answer">
+        <p><strong>状态拆三份分别存：</strong>会话状态（消息、变量、已确认事实）、任务状态（计划、当前步骤、完成度）、执行状态（工具调用记录、幂等键、中间产物）。</p>
+        <p><strong>防跑偏：</strong>每轮重述目标与硬约束；设置检查点，定期判断"当前动作是否还服务于原目标"；限制最大步数；对重复动作做指纹检测。</p>
+        <p><strong>中断恢复：</strong>每步落 checkpoint 到持久化存储，恢复时重建上下文（系统提示 + 目标 + 已完成摘要 + 当前步骤），从最后成功的步骤继续。前提是<strong>工具调用必须幂等</strong>（带幂等键），否则重放会重复下单、重复写入。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q19">
+      <div class="qa-head"><span class="qnum">19</span><h2>如何评估一个 Agent 的效果？评测集和指标怎么设计？</h2></div>
+      <div class="answer">
+        <p><strong>三层指标：</strong></p>
+        <ul>
+          <li><strong>结果层</strong>：任务成功率、端到端时延、单任务成本、人工接管率。这是老板关心的。</li>
+          <li><strong>过程层</strong>：工具选择准确率、参数合法率、平均步数、无效调用率、循环触发率。这是你调优用的。</li>
+          <li><strong>体验层</strong>：回答质量 rubric 打分、用户满意度、追问率。</li>
+        </ul>
+        <p><strong>评测集构建：</strong>从真实线上日志采样，按任务类型分层，人工标注"标准终态"。关键技巧是<strong>用最终环境状态判定成败</strong>（数据库记录是否正确、文件是否生成），而不是看模型自己说"已完成"；过程质量用 LLM-as-judge + 规则断言组合。</p>
+        <p>另外必须建回归集：每次改 prompt、换模型、调工具都跑一遍，否则优化 A 会悄悄弄坏 B。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q20">
+      <div class="qa-head"><span class="qnum">20</span><h2>Agent 为什么会出现路径震荡、重复调用和死循环？怎么检测和治理？</h2></div>
+      <div class="answer">
+        <p><strong>成因四条：</strong>缺少动作历史（忘了做过什么，于是重做）、工具返回无信息量（同样输入必然同样决策）、目标模糊（模型不知道算不算完成）、没有停止条件（温度高、无步数上限）。</p>
+        <p><strong>检测：</strong>动作指纹去重（工具名 + 参数哈希）；连续相同 Observation 计数；步数/耗时/成本阈值；用调用图检测环。</p>
+        <p><strong>治理：</strong>显式维护"已尝试清单"注入上下文；失败后强制改变策略（指数退避 + 换工具 + 换参数）；硬性最大步数；超过阈值升级到人工或降级返回部分结果。</p>
+        <p>经验值：生产 Agent 一般 8～15 步就该收敛，超过 20 步基本可以判定跑飞了。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q21">
+      <div class="qa-head"><span class="qnum">21</span><h2>线上 Agent 延迟明显升高时，如何通过 Trace 定位和优化？</h2></div>
+      <div class="answer">
+        <p><strong>先把延迟分层计时</strong>，不要笼统看总时长：排队时间 / 首 token 延迟（TTFT）/ 输出 token 数 × 生成速率 / 工具调用 RTT / 检索耗时 / 重试次数。</p>
+        <p><strong>按段找根因：</strong></p>
+        <ul>
+          <li>TTFT 高 → 上下文太长（prompt token 膨胀）、模型路由降级、缓存未命中。</li>
+          <li>总时长高但 TTFT 正常 → 输出太长（max_tokens 过大、模型啰嗦）。</li>
+          <li>工具段高 → 串行调用、慢接口、超时重试风暴。</li>
+          <li>步数变多 → 循环或决策质量下降。</li>
+        </ul>
+        <p><strong>优化手段：</strong>工具并行调用、裁剪上下文、流式输出、prompt cache、慢工具异步化 + 超时降级、把稳定的子流程从 Agent 降级为固定 Workflow。用 OpenTelemetry 打 span，每步标 token 数与耗时，才能做归因。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q22">
+      <div class="qa-head"><span class="qnum">22</span><h2>Multi-Agent 系统如何处理子 Agent 超时、失联和并发修改冲突？</h2></div>
+      <div class="answer">
+        <p><strong>超时：</strong>每个子任务设 deadline 与心跳，主控按总预算切分时间片；超时不直接失败，先取部分结果或换 Agent 重试。</p>
+        <p><strong>失联：</strong>消息队列投递 + 未确认重投 + 消费者幂等键，保证"至少一次"不会变成重复副作用。</p>
+        <p><strong>并发冲突：</strong>三种手段——乐观锁/版本号（提交时校验版本）；资源分区（同一文件/记录只允许一个写者，按 key 路由到同一 Agent）；写操作走 patch 而非全量覆盖，冲突时重读-重算-重提。</p>
+        <p><strong>兜底原则：</strong>任何子 Agent 的失败都不能让全局挂死。主控必须有"部分成功"的降级路径，并明确告知用户哪些部分没做到。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q23">
+      <div class="qa-head"><span class="qnum">23</span><h2>Agent 的「任务幻觉」是什么？如何避免没有执行工具却声称任务已经完成？</h2></div>
+      <div class="answer">
+        <p><strong>是什么：</strong>模型把"计划"当成"已执行"，在没调用任何工具的情况下宣称"已为您发送邮件/已修改文件"。本质是自回归模型倾向于生成符合期待的文本，而不是核对事实。</p>
+        <p><strong>防护五条：</strong></p>
+        <ul>
+          <li><strong>状态由 runtime 置位</strong>：完成态只认工具返回值，不认模型自述。</li>
+          <li><strong>强制引用证据</strong>：要求回答附带工具调用 ID 或返回摘要，无证据即判失败。</li>
+          <li><strong>断言校验</strong>：完成前做一次确认性查询（重新读文件、查记录是否存在）。</li>
+          <li><strong>Prompt 约束</strong>：明确"未调用工具不得声称完成"，并给出错误示例。</li>
+          <li><strong>评测用终态</strong>：用环境真实状态判分，骗不过去。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="qa" id="q24">
+      <div class="qa-head"><span class="qnum">24</span><h2>大模型或 Agent 连接数据库时，如何防止越权、敏感数据泄漏和查询幻觉？</h2></div>
+      <div class="answer">
+        <p><strong>越权：</strong>不让模型直连生产库；用只读账号 + 行级安全（RLS）+ 列白名单；把当前登录用户的身份注入到查询条件里（tenant_id 强制过滤），而不是让模型自己写过滤条件。</p>
+        <p><strong>防泄漏：</strong>禁止 <code>SELECT *</code>；结果集限制行数与字段；敏感列脱敏或直接不暴露；日志与 trace 里对参数和结果脱敏。</p>
+        <p><strong>防查询幻觉：</strong>注入真实 schema（表、列、注释、枚举值）；只允许生成参数化查询；SQL 必须过 AST 校验（表/列白名单、禁止 DDL/DML、禁止子查询爆炸）；执行前 EXPLAIN 预估代价；<strong>查不到时明确说查不到，而不是编一个答案</strong>。</p>
+        <p><strong>审计：</strong>全量记录 SQL、调用者、结果哈希，便于事后追责与回放。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q25">
+      <div class="qa-head"><span class="qnum">25</span><h2>Agent Harness 是什么？</h2></div>
+      <div class="answer">
+        <p><strong>Harness 是模型之外的那层脚手架与运行时</strong>——把裸 LLM 变成可靠 Agent 的全部工程：工具注册与执行、上下文组装、循环控制、错误处理与重试、权限与沙箱、状态持久化、可观测与评测。</p>
+        <p>它之所以重要，是因为<strong>同一模型在不同 Harness 下表现差异极大</strong>。模型决定"聪明程度"，Harness 决定"这份聪明能不能稳定变成结果"。</p>
+        <p>类比：模型是发动机，Harness 是底盘、变速箱和仪表盘。只换发动机不做底盘，车是跑不起来的。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q26">
+      <div class="qa-head"><span class="qnum">26</span><h2>如何设计一个完整的 Agent Harness？</h2></div>
+      <div class="answer">
+        <p><strong>七层结构：</strong></p>
+        <ol>
+          <li><strong>接入层</strong>：模型路由、限流、缓存、多供应商降级。</li>
+          <li><strong>上下文层</strong>：组装、压缩、检索、排序。</li>
+          <li><strong>能力层</strong>：工具注册、schema 校验、沙箱、超时与配额。</li>
+          <li><strong>控制层</strong>：循环、计划、停止条件、人工确认点。</li>
+          <li><strong>状态层</strong>：checkpoint、幂等键、断点恢复。</li>
+          <li><strong>观测层</strong>：trace、指标、录制与回放。</li>
+          <li><strong>评测层</strong>：离线回归 + 线上采样评估。</li>
+        </ol>
+        <p><strong>四条设计原则：</strong>模型可换（不把模型特性写死）、工具可插（插件化 + 声明式 schema）、每步可观测（无 trace 不上线）、失败可重放（录制输入即可复现）。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q27">
+      <div class="qa-head"><span class="qnum">27</span><h2>Agent 的自进化机制如何实现？</h2></div>
+      <div class="answer">
+        <p>分三个层次，越往下代价越大：</p>
+        <ul>
+          <li><strong>记忆进化</strong>：从交互中抽取事实与偏好，更新知识库，让下次少问、少错。</li>
+          <li><strong>策略进化</strong>：把成功轨迹沉淀为 SOP / 提示模板 / 工具组合；失败案例进负样本库，用作检索时的"避坑提示"。</li>
+          <li><strong>参数进化</strong>：用积累的高质量数据做 SFT 或 DPO；也可以对 prompt 做自动搜索（变体生成 + 效果评估）。</li>
+        </ul>
+        <p><strong>最大风险是错误沉淀和分布漂移</strong>——把一次偶然的成功当成规律，越改越差。所以必须有三道闸：人工审核门、离线评测回归、灰度发布与一键回滚。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q28">
+      <div class="qa-head"><span class="qnum">28</span><h2>Agent 应该在什么情况下请求人工确认？</h2></div>
+      <div class="answer">
+        <p>按<strong>不可逆性 × 影响面 × 置信度</strong>三个维度判断，任一维度高就要插确认：</p>
+        <ul>
+          <li><strong>不可逆 / 对外可见</strong>：支付、删除、发布、发送对外消息、提交表单。</li>
+          <li><strong>影响面大</strong>：生产环境变更、权限授予、批量操作、高金额。</li>
+          <li><strong>置信度低</strong>：工具返回矛盾、检索证据不足、多次重试仍失败。</li>
+          <li><strong>合规红线</strong>：涉及隐私、法务、财务口径。</li>
+        </ul>
+        <p><strong>分级设计：</strong>低风险自动执行 + 事后通知；中风险执行前提示可撤销；高风险阻塞等待确认，且必须提供"一键回滚"或"预演（dry-run）"。确认框里要说清"将要做什么、影响哪些数据"，而不是只给一个"确定"。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q29">
+      <div class="qa-head"><span class="qnum">29</span><h2>Agent 的上下文压缩阈值应该如何确定？</h2></div>
+      <div class="answer">
+        <p>不要拍一个固定百分比，要基于<strong>质量-成本曲线</strong>来定：</p>
+        <ol>
+          <li>做实验：固定任务集，横轴是上下文长度，纵轴是成功率，找性能开始明显下降的拐点。</li>
+          <li>留出输出预算：窗口 128k 时，历史通常控制在 40%～60%，剩余留给输出和工具返回。</li>
+          <li>按 token 触发而非轮数触发（不同轮长度差异太大）。</li>
+          <li>分级触发：60% 先裁剪工具输出，75% 做摘要压缩，90% 强制截断并把完整历史落盘可回查。</li>
+          <li>用线上指标回调：重试率、跑偏率、人工接管率上升就说明压太狠了。</li>
+        </ol>
+        <p>换句话说，阈值是<strong>被测出来的，不是被设出来的</strong>。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q30">
+      <div class="qa-head"><span class="qnum">30</span><h2>相同输入为什么会得到不同的 Agent 执行结果？</h2></div>
+      <div class="answer">
+        <p>五类原因，从显性到隐性：</p>
+        <ul>
+          <li><strong>采样随机性</strong>：temperature / top-p 未固定，或 seed 未设置。</li>
+          <li><strong>上下文并不相同</strong>：时间戳、工具返回值、检索结果排序、消息顺序、甚至 metadata 都在变。</li>
+          <li><strong>并发顺序</strong>：并行工具完成的先后不同，回灌顺序就不同。</li>
+          <li><strong>服务端非确定性</strong>：批处理与并行归约导致浮点结果微差（MoE 路由尤其明显）。</li>
+          <li><strong>版本漂移</strong>：模型灰度、路由切换、供应商更新。</li>
+        </ul>
+        <p><strong>要可复现：</strong>温度设 0、固定 seed、固定检索快照（记录 doc id 与顺序）、固定模型版本、完整记录 trace。做到这五点，剩下的残差通常可以忽略。</p>
+      </div>
+    </section>
+
+  </article>
+</div>
+
+<div class="pager">
+  <div class="pager-inner">
+    <a href="index.html"><span class="dir">返回</span><span class="ttl">题目总目录</span></a>
+    <a href="rag.html"><span class="dir">下一篇</span><span class="ttl">RAG 面试题 · 23 问</span></a>
+  </div>
+</div>
+
+<footer class="foot">
+  <p>本页答案由 AI 依据公开技术原理自行整理，题目清单来自公开索引，正文内容未复制原站。</p>
+  <p>建议对照官方文档与论文核对细节，尤其是版本相关内容。</p>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+
+  var items = document.querySelectorAll('.qa');
+  var list = document.getElementById('toc-list');
+  items.forEach(function (sec) {
+    var h = sec.querySelector('h2');
+    var n = sec.querySelector('.qnum').textContent;
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + sec.id;
+    a.innerHTML = '<span>' + n + '</span>' + h.textContent;
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+
+  var links = list.querySelectorAll('a');
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        links.forEach(function (l) { l.classList.remove('active'); });
+        var cur = list.querySelector('a[href="#' + e.target.id + '"]');
+        if (cur) cur.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  items.forEach(function (s) { obs.observe(s); });
+})();
+</script>
+</body>
+</html>
