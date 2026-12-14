@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>训练微调与数据清洗 30 问 · 自答版</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="back-link" href="../index.html">门户</a>
+    <span class="crumb-sep">/</span>
+    <a class="back-link" href="index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      返回目录
+    </a>
+    <span class="crumb-sep">/</span>
+    <span class="topic-name">训练 · 微调 · 数据</span>
+    <span class="topic-meta">30 题</span>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅色">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>题目目录</h4>
+    <ol id="toc-list"></ol>
+  </aside>
+
+  <article class="article">
+    <header>
+      <h1>训练微调与数据清洗 · 30 问</h1>
+      <p class="lede">前 18 题是「训练与微调」：从效果诊断、超参、显存，到迁移学习、LoRA、SFT 与评测；后 12 题是「数据清洗与数据工程」：去重、过滤、泄漏、一致性、配比、版本与飞轮。每题给结论、给取舍，并点出容易踩的那个坑。</p>
+    </header>
+
+    <section class="qa" id="q1">
+      <div class="qa-head"><span class="qnum">1</span><h2>模型效果不好，你怎么判断问题出在数据、模型还是训练配置？</h2></div>
+      <div class="answer">
+        <p><strong>先分类，再动手。</strong>把「效果差」拆成三种可测量的状态：训练集都拟合不了（优化/容量问题）、训练集很好但验证集差（泛化问题）、两边都好但业务不对（目标/数据分布问题）。三种的解法完全不同，混在一起调参会浪费几周。</p>
+        <p><strong>标准诊断顺序：</strong></p>
+        <ol>
+          <li><strong>小样本过拟合测试</strong>：拿 20–50 个样本训到 loss 接近 0。做不到就不是数据量问题，而是模型结构、标签对齐或学习率有问题。</li>
+          <li><strong>看 train/val 曲线</strong>：两条都高 → 欠拟合；train 低 val 高且 gap 持续扩大 → 过拟合；val 抖动剧烈 → 学习率或 batch 太小、数据太脏。</li>
+          <li><strong>看数据本身</strong>：抽 50 张图/50 条样本人工过一遍，检查标注框是否越界、类别是否错、文本是否有截断、是否存在重复样本。</li>
+        </ol>
+        <p><strong>面试加分点：</strong>先说「我会先确认评测本身是对的」——评测集泄漏、指标算错、预处理不一致，都会造成「模型不行」的假象，这类问题在实际项目里占的比例不低。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q2">
+      <div class="qa-head"><span class="qnum">2</span><h2>训练集、验证集、测试集怎么划分？有哪些容易泄漏的坑？</h2></div>
+      <div class="answer">
+        <p><strong>结论：划分单位必须比样本更高一层。</strong>随机按文件划分只适用于样本独立同分布的场景；工业数据、医疗数据、对话数据几乎都不满足。</p>
+        <ul>
+          <li><strong>分组划分</strong>：同一产线、同一工件批次、同一设备、同一患者的样本必须整组进同一侧。检测任务里同批次连拍图的背景几乎一样，按图片随机划分会让 mAP 虚高 10 个点以上。</li>
+          <li><strong>时序划分</strong>：预测类任务按时间切，训练用过去、测试用未来；随机切会让模型看到「未来信息」。</li>
+          <li><strong>分层划分</strong>：类别极不平衡时按类别分层采样，保证每侧都有稀有类，否则验证指标方差大到无法比较。</li>
+        </ul>
+        <p><strong>三个常见泄漏：</strong>近重复样本跨集（同一文档改写后分别进训练和测试）、标注泄漏（文件名、EXIF、水印里带了标签信息）、预处理泄漏（用全量数据算均值方差或归一化参数）。</p>
+        <p><strong>比例：</strong>数据量大时 98/1/1 就够；数据量小用 5 折交叉验证，但折的划分同样要按组。测试集只用一次，反复用它调参等于把它变成验证集。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q3">
+      <div class="qa-head"><span class="qnum">3</span><h2>学习率怎么设？warmup、cosine、step 分别适合什么场景？</h2></div>
+      <div class="answer">
+        <p><strong>结论：学习率是所有超参里最敏感的，先定它，再定别的。</strong>经验起点：Adam/AdamW 用 1e-3 ~ 3e-4，SGD 用 0.01 ~ 0.1（乘 batch 缩放）；微调预训练模型时比从零训练小 10–100 倍，全参微调常见 1e-5 ~ 5e-5。</p>
+        <ul>
+          <li><strong>warmup</strong>：前 3%–5% 的步数从 0 线性升到目标值。作用是让 Adam 的二阶矩估计稳定、避免早期大梯度把预训练权重打崩。微调和超大 batch 几乎必开。</li>
+          <li><strong>cosine decay</strong>：平滑衰减到接近 0，不需要手工设 milestone，适合「训练预算固定」的场景，是目前微调的主流。</li>
+          <li><strong>step / multi-step</strong>：在指定 epoch 降 10 倍，适合长周期训练和继续训练，行为可预测、便于复现。</li>
+          <li><strong>constant + warmup</strong>：数据持续流入、不知道总步数的在线训练用它。</li>
+        </ul>
+        <p><strong>怎么定：</strong>做一次 lr range test（从小往大扫，取 loss 下降最陡区间的下三分之一），比拍脑袋靠谱。如果 loss 在前 100 步就炸，先降 10 倍再谈调度。</p>
+        <p><strong>坑：</strong>换了 batch size、换了优化器、加了梯度累积，等效学习率都变了，必须重新确认；恢复训练（resume）时调度器状态要一起恢复，否则会突然跳回高学习率。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q4">
+      <div class="qa-head"><span class="qnum">4</span><h2>batch size 和学习率是什么关系？显存不够怎么办？</h2></div>
+      <div class="answer">
+        <p><strong>关系：</strong>在一定范围内，增大 batch 可以按比例增大学习率（线性缩放规则），并配合 warmup。原因是 batch 变大后梯度噪声变小，等效步长可以更大。但这条规则有上限——超过临界 batch 后收益递减，再增大只会浪费算力。</p>
+        <p><strong>batch 变大的副作用：</strong>泛化可能变差（噪声正则消失）、BN 统计更稳但小数据集上更新次数变少、epoch 数要相应调整。所以不是越大越好，常见做法是「能装下的最大 batch + 线性缩放 + warmup」。</p>
+        <p><strong>显存不够的四层手段，按性价比排序：</strong></p>
+        <ol>
+          <li><strong>混合精度</strong>：fp16/bf16 + GradScaler，显存降 30%–50%，速度也涨。bf16 不需要 scaler，但要看硬件支持。</li>
+          <li><strong>梯度累积</strong>：累积 N 步再更新，等效 batch ×N，显存不变。注意 BN 统计仍按 micro-batch 算，需要 SyncBN 才真正等效。</li>
+          <li><strong>梯度检查点</strong>：不存中间激活，反向时重算，显存换时间，大约多 20%–30% 计算。</li>
+          <li><strong>降输入/冻结层/分布式</strong>：减小分辨率或序列长度最直接；冻结浅层减少激活；再不够才上多卡。</li>
+        </ol>
+        <p><strong>坑：</strong>梯度累积时如果 loss 直接 backward 累加而不除以累积步数，等效学习率会被放大 N 倍；开了 AMP 后 loss 出现 inf，先查是不是 softmax/exp 溢出，而不是先调学习率。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q5">
+      <div class="qa-head"><span class="qnum">5</span><h2>过拟合和欠拟合怎么区分？各自有哪些有效手段？</h2></div>
+      <div class="answer">
+        <p><strong>区分看两条曲线的形状，不看单个数值。</strong>train 和 val 都高、且很接近 → 欠拟合；train 持续下降而 val 先降后升、gap 扩大 → 过拟合。还有一种被忽略的情况：val 一直略高于 train 但同步下降，这是正常泛化 gap，不算过拟合，不该急着加正则。</p>
+        <p><strong>欠拟合（模型没学够）：</strong></p>
+        <ul>
+          <li>加容量：更深/更宽、更高输入分辨率、更强特征。</li>
+          <li>降正则：减小 weight decay、关 dropout、去掉过强增广。</li>
+          <li>修优化：学习率太小、warmup 太长、损失函数与任务不匹配（比如分类用 MSE）。</li>
+          <li>查数据：标签错、类别映射错、输入被截断——这类「假欠拟合」最常见。</li>
+        </ul>
+        <p><strong>过拟合（记住了训练集）：</strong></p>
+        <ul>
+          <li>数据侧最有效：更多数据、更强但合理的增广、合成难例。</li>
+          <li>正则侧：weight decay、dropout、label smoothing、早停。</li>
+          <li>结构侧：减容量、加 BN/LN、共享参数。</li>
+          <li>训练侧：EMA 权重、checkpoint 平均、知识蒸馏。</li>
+        </ul>
+        <p><strong>坑：</strong>小数据集上「val loss 上升但业务指标还在涨」很常见（比如检测的 mAP 与分类 loss 不同步），此时按业务指标选模型，而不是按 val loss 早停。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q6">
+      <div class="qa-head"><span class="qnum">6</span><h2>训练 loss 不下降或者直接 NaN，怎么排查？</h2></div>
+      <div class="answer">
+        <p><strong>先分清是「不降」还是「爆炸」。</strong>不降通常是配置或数据问题；NaN 通常是数值问题。两条排查路径不一样。</p>
+        <p><strong>loss 不降：</strong></p>
+        <ol>
+          <li>学习率太小或太大（先扫一遍）。</li>
+          <li>数据没打乱、或 dataloader 一直返回同一个 batch。</li>
+          <li>标签与输出维度错位（类别数差 1、背景类漏了、检测框格式 xywh 与 xyxy 混用）。</li>
+          <li>损失函数被错误地 detach，梯度根本没回传。</li>
+          <li>预训练权重加载失败（key 不匹配，静默随机初始化）。</li>
+        </ol>
+        <p><strong>loss NaN / inf：</strong></p>
+        <ol>
+          <li>学习率过大导致参数飞掉——先降 10 倍验证。</li>
+          <li>fp16 溢出：开 GradScaler，或换 bf16；检查是否在 fp16 下直接算了 exp/log/sum。</li>
+          <li>脏数据：空框、坐标为负或越界、宽高为 0、除零（IoU 分母为 0）、序列长度为 0。</li>
+          <li>损失里有 log(0) 或 sqrt(负数)：加 eps 或 clamp。</li>
+          <li>梯度爆炸：加梯度裁剪（按范数 1.0），并检查是否有个别样本 loss 极大。</li>
+        </ol>
+        <p><strong>高效定位：</strong>开 anomaly detection 定位到具体算子；按样本打印 loss，先剔除最大的那几个 batch 看是否恢复；用 1 个 batch 过拟合测试，能把范围从「全流程」缩到「单步」。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q7">
+      <div class="qa-head"><span class="qnum">7</span><h2>类别不平衡怎么处理？重采样、加权损失、Focal Loss 该怎么选？</h2></div>
+      <div class="answer">
+        <p><strong>结论：先量化不平衡程度，再选手段。</strong>1:5 以内通常不用特殊处理；1:100 以上才需要动采样或损失；1:10000（检测里的前景/背景）必须用采样策略。</p>
+        <ul>
+          <li><strong>重采样</strong>：过采样少数类（简单但易过拟合，需配合强增广）、欠采样多数类（快但丢信息）。适合数据量小的分类任务。</li>
+          <li><strong>类别加权</strong>：loss 里乘 1/频率 或 1/sqrt(频率)。实现最轻，但对极端不平衡效果有限。</li>
+          <li><strong>Focal Loss</strong>：降低易分样本权重，让模型聚焦难例。二阶段检测和一阶段检测的标配；分类任务里要慎用，它会放大噪声标签的影响。</li>
+          <li><strong>难例挖掘（OHEM）/ 采样器</strong>：检测里按 IoU 选正负样本（如 ATSS、SimOTA），比全局加权更贴合任务结构。</li>
+        </ul>
+        <p><strong>评估必须换口径：</strong>不平衡场景看 accuracy 毫无意义，要看 per-class AP / recall / F1，尤其要单独报稀有类。总 mAP 会被头部类掩盖，这也是面试常追问的点。</p>
+        <p><strong>坑：</strong>过采样 + 强增广 + focal 三件套一起上，容易把模型训成「只认稀有类」，多数类掉点严重；每次只改一个变量，用消融确认收益。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q8">
+      <div class="qa-head"><span class="qnum">8</span><h2>BN 和 LN 有什么区别？batch 很小时 BN 为什么会失效？</h2></div>
+      <div class="answer">
+        <p><strong>一句话：BN 沿 batch 维统计，LN 沿特征维统计。</strong>BN 对每个通道在 (N, H, W) 上算均值方差，因此依赖 batch 内样本数量；LN 对每个样本在自己所有特征上算，与 batch 无关。</p>
+        <ul>
+          <li><strong>BN</strong>：CNN 里的默认选择，能加速收敛、允许更大学习率；推理时用训练期累积的滑动均值/方差，所以 train 和 eval 行为不同（忘了 model.eval() 是最常见的 bug 之一）。</li>
+          <li><strong>LN</strong>：Transformer/序列模型的标准，长度可变、batch 小都稳定；不依赖 batch，因此分布式训练无需同步统计。</li>
+        </ul>
+        <p><strong>小 batch 下 BN 失效的原因：</strong>统计量估计方差大，均值方差偏离真实分布，训练与推理不一致，掉点明显。检测/分割任务因为分辨率大，单卡 batch 常常只有 2–4，这个问题非常现实。</p>
+        <p><strong>工程对策：</strong>SyncBN（跨卡同步统计，等效放大 batch）、FrozenBN（冻结统计量，只学仿射参数，微调检测模型的标准做法）、换 GN/LN、或用小 batch 更稳的优化配置。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q9">
+      <div class="qa-head"><span class="qnum">9</span><h2>从零训练、微调、继续训练（resume）有什么区别？什么时候该微调？</h2></div>
+      <div class="answer">
+        <p><strong>三者是不同的事，面试里经常被混着问。</strong></p>
+        <ul>
+          <li><strong>从零训练</strong>：随机初始化，数据和算力都要充足。适合有海量同域数据、或预训练域与目标域差异极大的情况。</li>
+          <li><strong>微调（fine-tune）</strong>：加载预训练权重，用较小学习率在目标任务上继续优化。数据量小、算力有限时的默认选择。</li>
+          <li><strong>继续训练（resume / continued pretraining）</strong>：从中断的 checkpoint 恢复，<em>优化器状态、调度器步数、数据加载位置都要一起恢复</em>；或者用新数据继续预训练。它和微调的区别在于目标：一个是恢复过程，一个是改变目标。</li>
+        </ul>
+        <p><strong>该不该微调，看三件事：</strong>预训练域与目标域的相似度、目标任务的标注量、以及推理成本是否允许一个专用模型。相似度高且数据少 → 微调收益最大；域差异大但数据多 → 从零或大改结构。</p>
+        <p><strong>坑：</strong>resume 时只加载模型权重不加载优化器状态，等价于换了优化器重新开始，loss 会突然抖动；微调时用了预训练阶段的调度器步数，学习率会瞬间归零，模型学不动。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q10">
+      <div class="qa-head"><span class="qnum">10</span><h2>迁移学习怎么冻结？分层学习率、逐层解冻该怎么做？</h2></div>
+      <div class="answer">
+        <p><strong>原则：先让新头学会，再让骨干适配。</strong>直接全参微调在小数据集上容易把预训练特征打散，尤其在学习率没调小的时候。</p>
+        <p><strong>常见三段式：</strong></p>
+        <ol>
+          <li><strong>冻结骨干，只训头</strong>：3–5 个 epoch，让随机初始化的分类/检测头先收敛到一个合理状态。</li>
+          <li><strong>逐层解冻</strong>：从深层往浅层解冻（深层更任务相关，浅层更通用），每次解冻一组，观察验证指标。</li>
+          <li><strong>全参微调</strong>：用更小的学习率（骨干 1e-5、头 1e-4 这种分层设置），配合 cosine 和早停。</li>
+        </ol>
+        <p><strong>分层学习率（layer-wise lr decay）：</strong>越靠浅层学习率越小（乘 0.9 之类的衰减系数），因为浅层特征更通用、不需要大改。ULMFiT 提出的判别式微调就是这个思路。</p>
+        <p><strong>细节坑：</strong>冻结层要同时冻结 BN 的 running stats（设 eval 模式），否则统计量仍会被新数据改写；解冻后学习率要重置调度器，不能沿用冻结阶段已经衰减到很小的值。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q11">
+      <div class="qa-head"><span class="qnum">11</span><h2>全参微调、LoRA、QLoRA 怎么选？rank 和 alpha 怎么定？</h2></div>
+      <div class="answer">
+        <p><strong>先看约束，再看效果。</strong>三者的差别主要在显存、可切换性和对基座能力的改动程度。</p>
+        <ul>
+          <li><strong>全参微调</strong>：效果上限最高，能改风格与领域知识；但显存需求约为参数的 16 倍（fp32 权重+梯度+Adam 两个状态），且每个任务一份权重。</li>
+          <li><strong>LoRA</strong>：冻结基座，只训低秩旁路，显存和存储都小，可在一个基座上挂多个适配器按需切换。数据量 1k–100k 量级时性价比最高。</li>
+          <li><strong>QLoRA</strong>：基座 4bit 量化（NF4）+ 双重量化 + paged optimizer，让 7B/13B 能在单张消费卡上微调；代价是训练慢一些、精度略降。</li>
+        </ul>
+        <p><strong>rank / alpha：</strong>rank 常取 8/16/32/64，任务越复杂、数据越多，rank 可以越大；alpha 一般设为 2×rank（或等于 rank），它缩放的是旁路输出的幅度。作用位置通常覆盖 attention 的 q/k/v/o，需要更强表达时再加 MLP 层。</p>
+        <p><strong>怎么判断够不够：</strong>先小 rank 跑一轮，看训练 loss 是否降得动、验证集是否饱和；不饱和再加 rank。盲目上 r=128 往往只是更慢，并不会更好。</p>
+        <p><strong>坑：</strong>LoRA 的学习率通常要比全参微调大 10 倍左右（1e-4 ~ 3e-4），沿用全参的 1e-5 会几乎不更新；dropout 设 0.05 左右有助于小数据稳定。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q12">
+      <div class="qa-head"><span class="qnum">12</span><h2>LoRA 的原理是什么？为什么能省显存？合并之后有什么代价？</h2></div>
+      <div class="answer">
+        <p><strong>原理：</strong>对权重矩阵 <code>W (d×k)</code>，不直接更新它，而是学一个低秩分解 <code>ΔW = B·A</code>，其中 <code>A</code> 是 <code>r×k</code>、<code>B</code> 是 <code>d×r</code>，且 <code>r ≪ min(d,k)</code>。前向变成 <code>h = Wx + (α/r)·BAx</code>，只训练 A 和 B。</p>
+        <p><strong>为什么省显存：</strong>省的不是前向激活，而是<em>梯度与优化器状态</em>。可训练参数从 d×k 降到 r×(d+k)，Adam 的状态（两份 fp32）随之大幅缩小。激活值仍要按基座算，所以长序列场景省得没有想象中多。</p>
+        <p><strong>合并（merge）：</strong>推理前可把 <code>W' = W + (α/r)BA</code> 合并回基座，推理零额外延迟，适合部署。代价是合并后不可逆，无法再切换回别的适配器；要同时服务多个任务，就得保留未合并状态、按请求切 LoRA，会增加调度复杂度。</p>
+        <p><strong>追问准备：</strong>LoRA 与 Adapter（插入层）、Prefix/P-Tuning（改输入）的区别——LoRA 不加深度、不改结构，合并后与原模型完全同构，这是它在工程上胜出的关键。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q13">
+      <div class="qa-head"><span class="qnum">13</span><h2>SFT 数据怎么构造？模板、packing、loss mask 上有哪些坑？</h2></div>
+      <div class="answer">
+        <p><strong>核心原则：训练时的数据格式必须和推理时完全一致。</strong>包括 system prompt、角色标记、分隔符、是否带结尾 token。格式不一致是 SFT 效果差的第一大原因，而且很难从 loss 上看出来。</p>
+        <ul>
+          <li><strong>样本结构</strong>：统一成 system / user / assistant 三段，多轮就展开成多条消息；指令要有多样性，不要所有样本都用同一个句式开头。</li>
+          <li><strong>loss mask</strong>：只在 assistant 回复的 token 上算 loss，prompt 部分置 -100。否则模型会学会「复述问题」，推理时表现为答非所问或重复输入。</li>
+          <li><strong>packing</strong>：把多条短样本拼进一个定长序列提升吞吐，但必须做 attention 隔离（块对角 mask），否则后一条样本会看到前一条的内容，造成跨样本泄漏。</li>
+          <li><strong>截断</strong>：从尾部截断会把答案截掉，应该按「保留完整回复、截断 prompt」或直接丢弃超长样本。</li>
+        </ul>
+        <p><strong>数据配比：</strong>任务数据为主，混入 5%–20% 通用数据防止能力退化；难度上要覆盖简单/中等/困难，全是难题会让模型输出变得啰嗦。</p>
+        <p><strong>坑：</strong>训练集里如果有大量「重复问同一件事」的样本，模型会过拟合到这个问法，换个说法就不会了——去重和问法改写在这里很关键。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q14">
+      <div class="qa-head"><span class="qnum">14</span><h2>微调之后通用能力下降（灾难性遗忘）怎么办？</h2></div>
+      <div class="answer">
+        <p><strong>本质：</strong>在新分布上做梯度更新，会把原本支撑通用能力的参数往任务方向拉，旧知识被覆盖。数据越窄、学习率越大、训练越久，遗忘越严重。</p>
+        <p><strong>五类手段，按落地成本排序：</strong></p>
+        <ol>
+          <li><strong>数据混合（replay）</strong>：在 SFT 数据里混入 5%–20% 的通用指令数据，最便宜也最有效。</li>
+          <li><strong>参数隔离</strong>：用 LoRA 而不是全参微调，基座不动，遗忘天然更轻；多任务就挂多个适配器。</li>
+          <li><strong>正则约束</strong>：对输出分布加 KL 约束（RLHF 里常用）、对参数加 L2 约束（EWC 一类），防止偏离太远。</li>
+          <li><strong>训练策略</strong>：更小的学习率、更少的 epoch、早停；冻结浅层只训深层。</li>
+          <li><strong>能力回归评测</strong>：固定一套通用能力测试集（推理、代码、多语言），每次微调后跑一遍，掉超过阈值就回退。</li>
+        </ol>
+        <p><strong>CV 里的对应现象：</strong>在自建缺陷数据上微调检测模型后，COCO 上的人/车类别掉点。原因和 LLM 一样——分布偏移 + 学习率过大。做法是混入一部分通用数据、冻结 backbone 浅层、用更小的 lr。</p>
+        <p><strong>面试要点：</strong>不要只说「加数据混合」，要说出「怎么量化遗忘」——固定回归集 + 阈值 + 回滚机制，这才算工程闭环。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q15">
+      <div class="qa-head"><span class="qnum">15</span><h2>怎么判断微调是否真的有效？评测集该怎么设计？</h2></div>
+      <div class="answer">
+        <p><strong>结论：平均分上涨不等于有效，要看分能力、分难度、分场景的切片。</strong>微调最常见的失败是「目标任务涨 3 个点，其他能力掉 5 个点，平均分看不出来」。</p>
+        <p><strong>评测设计四层：</strong></p>
+        <ul>
+          <li><strong>能力切片</strong>：把测试集按能力维度拆（推理、抽取、格式遵循、拒答），每类单独报分。</li>
+          <li><strong>难度分层</strong>：简单/中等/困难分开看，微调常常只改善简单样本，困难样本没动。</li>
+          <li><strong>业务指标</strong>：检测看漏检率/误检率而不只是 mAP；客服看解决率、转人工率；这些才是上线依据。</li>
+          <li><strong>人工盲评</strong>：两个模型的输出随机打乱、去掉标识，让人打分；LLM-as-judge 要先用人工标注校准一致性（kappa > 0.6 才能用）。</li>
+        </ul>
+        <p><strong>统计显著性：</strong>测试集小时，1–2 个点的差异可能只是噪声。用 bootstrap 置信区间或多次不同种子重跑，确认差异稳定再下结论。</p>
+        <p><strong>坑：</strong>用同一个测试集反复调参、反复选 checkpoint，最终分数会虚高——这就是「测试集过拟合」，和训练集泄漏一样致命，只是更隐蔽。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q16">
+      <div class="qa-head"><span class="qnum">16</span><h2>早停和模型选择怎么做？监控指标该选哪个？</h2></div>
+      <div class="answer">
+        <p><strong>原则：监控指标必须和业务目标同向，且不参与训练。</strong>分类任务用 val loss 或 F1，检测用 mAP@0.5:0.95，但业务上如果漏检代价远高于误检，就该用加权指标或固定误检率下的召回。</p>
+        <p><strong>早停：</strong>patience 设 5–20 个 epoch（按数据规模和噪声定），指标连续不提升就停；同时保存 best checkpoint，而不是最后一个。小数据集上 patience 要更大，否则会被噪声打断。</p>
+        <p><strong>模型选择：</strong></p>
+        <ul>
+          <li>不要只挑单个最高分——分数接近的多个 checkpoint 做权重平均（SWA/EMA），通常更稳。</li>
+          <li>EMA（指数滑动平均）权重往往比原始权重泛化更好，尤其在小 batch 和强增广下。</li>
+          <li>多指标冲突时，先定业务优先级再选，不要事后挑一个好看的说。</li>
+        </ul>
+        <p><strong>坑：</strong>用测试集做早停等于把测试集变成验证集；验证集太小导致指标抖动，早停会停在噪声峰上。对策是增大验证集、或用交叉验证的平均指标。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q17">
+      <div class="qa-head"><span class="qnum">17</span><h2>DDP 和 DP 有什么区别？为什么 DDP 更快？显存怎么估算？</h2></div>
+      <div class="answer">
+        <p><strong>结构差异：</strong>DP 是单进程多线程，模型复制到每张卡，梯度汇总到主卡（GPU0）再广播——主卡显存和通信都是瓶颈，还受 Python GIL 影响。DDP 是每卡一个进程，各自算梯度后用 ring all-reduce 同步，通信与计算可以重叠（梯度分桶），没有主卡瓶颈。</p>
+        <p><strong>为什么 DDP 快：</strong>① 无单点聚合；② all-reduce 是带宽最优的环状算法；③ 分桶后反向传播一边算一边通信；④ 每个进程独立，数据加载和 Python 侧并行度更高。</p>
+        <p><strong>显存估算（训练，fp32 + Adam）：</strong>权重 4B + 梯度 4B + Adam 一阶 4B + 二阶 4B = 每参数约 16 字节，7B 模型约 112GB，必须配 ZeRO/FSDP 分片。混合精度下权重和梯度可降到 2B 或更低，但优化器状态通常仍是 fp32。</p>
+        <p><strong>必知细节：</strong>global batch = per_gpu_batch × 卡数，换卡数要重算学习率；DDP 里 BN 默认不同步（要 SyncBN）；每个 epoch 必须 set_epoch 给 DistributedSampler，否则打乱顺序在卡间重复。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q18">
+      <div class="qa-head"><span class="qnum">18</span><h2>训练结果怎么做到可复现？哪些因素注定无法完全一致？</h2></div>
+      <div class="answer">
+        <p><strong>能控的必须控，控不了的要说清楚。</strong>可复现是工程可信度的一部分，面试里能讲出「哪些能对齐、哪些只能给容差」比背 seed 更有价值。</p>
+        <p><strong>必须固定：</strong>python / numpy / torch / cuda 的随机种子；DataLoader 的 worker_init_fn 与 generator；数据顺序与增强的随机源；cuDNN 的 deterministic 与 benchmark 开关；库版本、CUDA/驱动版本、硬件型号。</p>
+        <p><strong>注定有残差：</strong></p>
+        <ul>
+          <li>多卡 all-reduce 的浮点归约顺序不固定，结果有 1e-6 级差异，长训后可能放大成指标上的零点几个点。</li>
+          <li>不同 GPU 型号、不同 cuDNN 算法选择、TF32 开关，都会改变数值路径。</li>
+          <li>非确定性算子（如某些 scatter/atomic add）即使开 deterministic 也未必完全一致。</li>
+          <li>数据侧如果依赖时间戳、文件系统遍历顺序，本身就不稳定。</li>
+        </ul>
+        <p><strong>工程做法：</strong>记录完整的运行指纹（代码 commit、数据版本哈希、环境快照、超参），把「可复现」定义为「同环境下指标落在容差内」，而不是 bitwise 相同。真要 bitwise，只能单卡 + 固定算法 + 关闭一切并行优化，代价是慢。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q19">
+      <div class="qa-head"><span class="qnum">19</span><h2>数据清洗的完整流程是什么？</h2></div>
+      <div class="answer">
+        <p><strong>一条可度量的流水线：</strong>采集 → 解析与规范化 → 去重 → 质量过滤 → 安全与隐私处理 → 格式对齐 → 配比采样 → 版本化 → 人工抽检。</p>
+        <ul>
+          <li><strong>解析规范化</strong>：统一编码、去 HTML 标签、修复乱码、统一全半角与标点，保留原始副本。</li>
+          <li><strong>去重</strong>：精确去重 → 近重复去重 → 语义去重（成本递增）。</li>
+          <li><strong>质量过滤</strong>：规则 + 模型打分，两级串联，先便宜后贵。</li>
+          <li><strong>安全隐私</strong>：PII 脱敏（手机号、身份证、地址）、毒性过滤、版权与许可标记。</li>
+          <li><strong>配比与版本</strong>：按目标分布采样，产出带 manifest 的数据集版本。</li>
+        </ul>
+        <p><strong>三条工程原则：</strong>① 每一步都要有留存率和分布统计，能回答「过滤掉了多少、都是什么」；② 被过滤样本要能抽样复核，防止规则误杀；③ 整条流水线脚本化、可重跑，人工干预只以配置或白名单形式存在。</p>
+        <p><strong>面试加分：</strong>说清「清洗不是一次性的」——数据分布会漂移，流水线要定期重跑并对比统计指标，而不是上线后就固定。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q20">
+      <div class="qa-head"><span class="qnum">20</span><h2>去重怎么做？精确去重、MinHash、语义去重各适合什么场景？</h2></div>
+      <div class="answer">
+        <p><strong>三层，从便宜到贵，通常串联使用。</strong></p>
+        <ul>
+          <li><strong>精确去重</strong>：对规范化后的文本算哈希（md5/sha1），相同即重复。O(n)、可分布式，能干掉完全复制的网页与模板文本。</li>
+          <li><strong>近重复（MinHash + LSH）</strong>：把文档切成 shingle（如 5-gram），用 k 个哈希函数取最小值得签名，用 Jaccard 相似度判断；LSH 分桶避免 O(n²) 两两比较。适合网页转载、轻微改写的场景，阈值一般取 0.8 左右。</li>
+          <li><strong>语义去重</strong>：embedding + 向量近邻（HNSW/IVF），能抓「同义改写、翻译、结构重排」。成本最高，通常只对高价值子集做，或先粗筛再精算。</li>
+        </ul>
+        <p><strong>粒度选择：</strong>文档级去重会漏掉「长文档里重复的段落」；段落级更彻底但会破坏上下文完整性。常见做法是文档级去重 + 段落级去重各跑一遍。</p>
+        <p><strong>最关键的用途不是省 token，而是防泄漏：</strong>训练集与测试集之间必须做近重复检测，否则模型见过原题，评测分数完全不可信。这一步常被忽略。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q21">
+      <div class="qa-head"><span class="qnum">21</span><h2>质量过滤有哪些手段？怎么避免把好数据误杀？</h2></div>
+      <div class="answer">
+        <p><strong>两级串联：便宜的规则先砍大头，贵的模型只处理剩下的。</strong></p>
+        <p><strong>规则/启发式：</strong>长度阈值（过短无信息、过长多为拼接）、符号与数字占比、重复 n-gram 比例（灌水检测）、语言识别置信度、黑名单域名/模板、乱码率、HTML 残留率。</p>
+        <p><strong>模型打分：</strong>训练一个「高质量 vs 低质量」分类器（用人工标注的小样本），或用参考模型算困惑度（ppl 过高说明不通顺，过低说明是模板套话）。打分后按分位数截断，而不是拍一个绝对阈值。</p>
+        <p><strong>防误杀：</strong></p>
+        <ul>
+          <li>按领域分别设阈值——代码、数学公式、方言文本在通用规则下都会被误杀。</li>
+          <li>保留被过滤样本的抽样池，人工复核精确率；过滤规则的 precision 比 recall 更重要。</li>
+          <li>监控过滤后的分布变化：如果某个类别整体消失，说明规则过强。</li>
+        </ul>
+        <p><strong>坑：</strong>用同一个模型既做过滤又做训练，会把模型自己的偏好固化进数据（自我强化偏差）；困惑度过滤在专业领域会系统性删掉「罕见但正确」的内容。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q22">
+      <div class="qa-head"><span class="qnum">22</span><h2>数据泄漏怎么发现和避免？</h2></div>
+      <div class="answer">
+        <p><strong>泄漏的本质：测试信息以任何形式进入了训练过程。</strong>它不一定表现为「同一份文件」，更多是近重复、模板同源、标注信息残留。</p>
+        <p><strong>四类常见泄漏：</strong></p>
+        <ul>
+          <li><strong>近重复泄漏</strong>：同一内容的不同版本跨集。检测用 n-gram 重叠率或 embedding 近邻，阈值按业务定。</li>
+          <li><strong>分组泄漏</strong>：同一患者/工件/产线/用户的样本被随机分到两侧。解决靠 group split。</li>
+          <li><strong>标注泄漏</strong>：文件名含类别（cat_001.jpg）、目录结构暴露标签、图像边缘有水印或文字。用统一重命名 + 元数据剥离。</li>
+          <li><strong>时间泄漏</strong>：用未来数据训练、预测过去；或特征里包含预测时点之后才产生的字段。</li>
+        </ul>
+        <p><strong>怎么发现：</strong>训练集与测试集做近邻检索，看 top-1 相似度分布是否有异常高峰；看模型在测试集上的分数是否「高得不合理」；检查高置信样本是否与训练样本几乎相同。</p>
+        <p><strong>CV 的具体例子：</strong>同一工件在同一光照下连拍 20 张，随机分到 train/val，模型实际上在背背景。按「工件批次 + 拍摄场次」分组后，mAP 常常掉 10 个点以上——这才是真实泛化能力。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q23">
+      <div class="qa-head"><span class="qnum">23</span><h2>标注一致性怎么保证？IAA 指标怎么算、怎么用？</h2></div>
+      <div class="answer">
+        <p><strong>先有规范，再谈一致性。</strong>没有书面规范，标注员各自理解边界，算出来的 kappa 低只是结果，不是原因。</p>
+        <p><strong>规范要覆盖的边界情况：</strong>目标被遮挡多少算可见、模糊目标标不标、极小目标的最小尺寸、多类别重叠时归哪类、负样本如何定义。每条给正例和反例截图。</p>
+        <p><strong>流程：</strong>预标注（模型给初稿）→ 标注员修正 → 双人复核或抽检 → 不一致样本仲裁 → 规范回写。预标注能显著提速，但要防止标注员「照抄模型」导致一致性虚高。</p>
+        <p><strong>IAA 指标：</strong></p>
+        <ul>
+          <li><strong>Cohen's kappa</strong>：两个标注员、分类任务，扣除了随机一致的概率。0.6–0.8 中等，>0.8 较好。</li>
+          <li><strong>Fleiss' kappa</strong>：多人标注的推广。</li>
+          <li><strong>IoU / 框一致性</strong>：检测任务用标注框的 IoU 或中心点距离衡量。</li>
+          <li><strong>Krippendorff's alpha</strong>：支持缺失值和多种数据类型，更通用。</li>
+        </ul>
+        <p><strong>怎么用：</strong>kappa 低于阈值不是「扣标注员钱」，而是回去改规范、补培训、把争议样本做成案例库。一致性指标要按类别分别看，整体 0.85 可能掩盖某一类只有 0.4。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q24">
+      <div class="qa-head"><span class="qnum">24</span><h2>怎么发现标注错误？难例挖掘怎么做？</h2></div>
+      <div class="answer">
+        <p><strong>核心思路：让模型和标注互相校验，人只看分歧。</strong>全量人工复核成本不可接受，要把注意力集中到最可能出错的地方。</p>
+        <p><strong>五种发现手段：</strong></p>
+        <ol>
+          <li><strong>按 loss 排序</strong>：训练后取 loss 最高的样本，逐个人工看——里面既有难例，也有标错的。</li>
+          <li><strong>模型与标注不一致</strong>：模型高置信预测但标注里没有（漏标），或标注有但模型始终学不会（错标或过难）。</li>
+          <li><strong>混淆矩阵</strong>：某两类互相混淆严重，往往是标注边界定义不清。</li>
+          <li><strong>类别分布异常</strong>：某类样本量突变、某标注员的框尺寸分布明显偏离其他人。</li>
+          <li><strong>规则校验</strong>：框越界、宽高为 0、重复框、类别 ID 越界，这类用脚本全量扫。</li>
+        </ol>
+        <p><strong>难例挖掘：</strong>OHEM（按 loss 选样本）、按类别召回率选（召回最低的类重点补）、按场景聚类选（光照/角度/遮挡维度覆盖不足的簇）。</p>
+        <p><strong>重要提醒：</strong>模型说错不等于标注错。模型可能只是没学会这个模式，盲目按模型改标注会把数据改成模型的偏好，形成自我强化。人工仲裁必须保留。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q25">
+      <div class="qa-head"><span class="qnum">25</span><h2>数据配比怎么定？课程学习有必要吗？</h2></div>
+      <div class="answer">
+        <p><strong>配比是超参，必须靠消融验证，不能凭直觉。</strong>经验起点：目标任务数据占主导（60%–80%），通用/回放数据占 10%–30%，其余给难例与边界场景。</p>
+        <p><strong>三种配比思路：</strong></p>
+        <ul>
+          <li><strong>按任务占比</strong>：多任务时按业务重要性分配，但注意小任务数据量少、epoch 数要单独控制。</li>
+          <li><strong>温度采样</strong>：对高频来源做降采样（概率 ∝ 频次^α，α 取 0.7–1.0），避免某一来源淹没全局。</li>
+          <li><strong>按能力维度</strong>：把数据按「需要什么能力」打标，按能力缺口配比，而不是按文件来源配比。</li>
+        </ul>
+        <p><strong>课程学习（curriculum）：</strong>先易后难，理论上有助于收敛，但实践中收益不稳定，且「难度」很难定义（loss？长度？推理步数？）。更实用的做法是<em>难度分层混合</em>——每批里都包含简单/中等/困难，而不是严格分阶段。</p>
+        <p><strong>坑：</strong>小比例的高质量数据经常胜过大比例的低质数据（质量 > 数量在微调阶段尤其明显）；但把高质量数据重复采样几十遍会让模型过拟合其措辞，表现为「只会用这一种句式回答」。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q26">
+      <div class="qa-head"><span class="qnum">26</span><h2>长尾/稀有类别怎么处理？</h2></div>
+      <div class="answer">
+        <p><strong>先确认长尾的程度和业务权重。</strong>如果稀有类恰好是高风险类（比如某种致命缺陷），它的单类召回比总体指标重要得多，评测口径要先改。</p>
+        <p><strong>四类手段：</strong></p>
+        <ul>
+          <li><strong>重采样/重加权</strong>：过采样稀有类、按频率的倒数加权。简单有效，但过采样要配强增广，否则直接过拟合。</li>
+          <li><strong>合成数据</strong>：copy-paste（把稀有目标贴到不同背景）、几何/光照增广、生成模型合成。补的是「多样性」而不是「数量」。</li>
+          <li><strong>结构设计</strong>：解耦训练（表示学习与分类器分开训，分类器做重平衡）、长尾损失（LDAM、Seesaw Loss）。</li>
+          <li><strong>分组评测</strong>：按类别/场景分组报指标，避免总 mAP 被头部类掩盖。</li>
+        </ul>
+        <p><strong>CV 的实操经验：</strong>小目标 + 稀有类叠加时，先解决分辨率与检测头尺度问题（P2 层、切片推理），再谈重采样——模型根本看不到目标，采样再多也没用。</p>
+        <p><strong>坑：</strong>盲目过采样到 1:1 会让稀有类的误检率飙升，业务上可能比漏检更烦人；应该按业务代价定目标召回/精确率，而不是追求数量平衡。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q27">
+      <div class="qa-head"><span class="qnum">27</span><h2>合成数据能用吗？什么场景有效，什么场景会引入偏差？</h2></div>
+      <div class="answer">
+        <p><strong>能用，但要限定用途：只进训练集，且必须与真实数据混合，按比例验证收益。</strong></p>
+        <p><strong>有效的场景：</strong></p>
+        <ul>
+          <li>几何/光照/噪声增广——本质是数据扩增，风险最低，几乎必用。</li>
+          <li>稀有类与 corner case 补充：真实数据采不到的遮挡、极端角度、罕见缺陷。</li>
+          <li>隐私敏感场景：用合成替代真实个人信息。</li>
+          <li>指令数据的问法多样性：用强模型改写问法，扩增表达方式。</li>
+        </ul>
+        <p><strong>会引入偏差的场景：</strong></p>
+        <ul>
+          <li><strong>域间隙</strong>：生成图像的纹理/噪声分布与真实相机不同，模型学会「认合成痕迹」，在真实数据上掉点。</li>
+          <li><strong>标签噪声</strong>：生成模型的标注（框、分割掩码）不一定准，错误会被当成真值学进去。</li>
+          <li><strong>模式坍缩</strong>：合成数据多样性不足，模型过拟合到少数几种模式。</li>
+          <li><strong>评测污染</strong>：合成数据混进测试集，指标失去意义。</li>
+        </ul>
+        <p><strong>工程做法：</strong>固定真实:合成的比例（如 4:1）做消融；合成数据的来源、生成模型版本、提示词全部记录进 manifest；在纯真实测试集上评测，绝不在混合集上评测。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q28">
+      <div class="qa-head"><span class="qnum">28</span><h2>数据版本管理怎么做？为什么不能只靠文件名？</h2></div>
+      <div class="answer">
+        <p><strong>核心要求：任何一个训练结果，都能反查出当时用的是哪一份数据。</strong>只靠 <code>dataset_v3_final</code> 这种命名，三个月后没人说得清它和 v2 差了什么。</p>
+        <p><strong>三个层次：</strong></p>
+        <ul>
+          <li><strong>清单（manifest）</strong>：每条样本记录相对路径、内容哈希、来源、采集时间、许可、标注版本。清单本身进版本控制。</li>
+          <li><strong>存储版本</strong>：DVC / lakeFS / 对象存储的版本号 + 内容寻址（按哈希存），避免大文件进 Git。</li>
+          <li><strong>绑定关系</strong>：训练配置里记录「代码 commit + 数据版本哈希 + 环境快照 + 超参」，三者缺一不可。</li>
+        </ul>
+        <p><strong>哈希的粒度：</strong>对单文件算哈希能发现内容变化；对整个数据集算一个聚合哈希（如排序后的 manifest 哈希）能快速判断「是不是同一份数据」。</p>
+        <p><strong>回滚与对比：</strong>新版本上线前，用同一套代码分别训 v_n 和 v_n+1，做 A/B 对比；差异要能归因到具体增删的样本。做不到归因，说明版本管理粒度不够。</p>
+        <p><strong>坑：</strong>只版本化「清洗后的数据」而不记录清洗脚本版本，等于没法复现——同一份原始数据用不同脚本跑，结果完全不同。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q29">
+      <div class="qa-head"><span class="qnum">29</span><h2>数据质量怎么量化？该盯哪些指标？</h2></div>
+      <div class="answer">
+        <p><strong>把「数据好不好」变成一组可监控的数字，否则每次讨论都靠感觉。</strong></p>
+        <p><strong>五个维度：</strong></p>
+        <ul>
+          <li><strong>洁净度</strong>：重复率（精确/近重复）、乱码率、模板文本占比、HTML 残留率。</li>
+          <li><strong>有效性</strong>：有效 token 占比、空样本率、截断率、解析失败率。</li>
+          <li><strong>一致性</strong>：标注一致率（kappa/IoU）、类别映射错误率、框越界率。</li>
+          <li><strong>分布</strong>：类别分布、长度分布、来源分布、场景/设备/光照覆盖度。</li>
+          <li><strong>噪声率</strong>：人工抽检的错误率（每千条抽 50 条），这是最贵也最可信的指标。</li>
+        </ul>
+        <p><strong>怎么用：</strong>给每个指标设基线区间，超出就告警。比如「近重复率从 3% 涨到 12%」通常意味着采集端出了问题（重复爬取、日志回放），而不是清洗逻辑变了。</p>
+        <p><strong>覆盖度比数量更重要：</strong>10 万条同一场景的数据，不如 3 万条覆盖 20 种场景的数据。做覆盖度矩阵（场景 × 类别），空格就是下一步要补的数据。</p>
+        <p><strong>面试要点：</strong>能说出「我用哪几个指标判断这份数据能不能训」，比罗列清洗工具更有说服力。</p>
+      </div>
+    </section>
+
+    <section class="qa" id="q30">
+      <div class="qa-head"><span class="qnum">30</span><h2>数据飞轮怎么转？它什么时候会失效？</h2></div>
+      <div class="answer">
+        <p><strong>飞轮 = 线上 badcase → 归因 → 标注 → 进训练集 → 回归评测 → 上线 → 再采样。</strong>每一环都要有自动化，靠人肉搬运的飞轮转不过两圈。</p>
+        <p><strong>四个关键设计：</strong></p>
+        <ul>
+          <li><strong>采样要有分层</strong>：不能只看用户投诉（有偏），要按场景/置信度/类别分层采样，并保留一定比例的随机样本作为对照。</li>
+          <li><strong>归因要先于标注</strong>：先判断是数据缺失、标注错误、模型容量不足还是后处理问题，否则会把非数据问题也塞进标注队列。</li>
+          <li><strong>回归集要同步更新</strong>：新 badcase 进训练集的同时，留一部分进固定回归集，防止「修了 A 坏了 B」。</li>
+          <li><strong>上线要有灰度与回滚</strong>：新模型先小流量对比，指标不达标自动回退。</li>
+        </ul>
+        <p><strong>五种失效情形：</strong></p>
+        <ol>
+          <li>采样有偏，模型只学会处理「被投诉的那类问题」。</li>
+          <li>标注延迟太长，数据到手时分布已经变了。</li>
+          <li>评测指标不敏感，改完看不出差别，飞轮失去反馈。</li>
+          <li>模型接近饱和，新增数据的边际收益趋零，还在盲目堆量。</li>
+          <li>负反馈循环：模型只学自己的预测结果，错误被固化。</li>
+        </ol>
+        <p><strong>判断飞轮是否健康：</strong>看「每千条新增数据带来的指标提升」是否还在增长；如果连续几轮趋零，问题多半不在数据量，而在评测或任务定义。</p>
+      </div>
+    </section>
+
+  </article>
+</div>
+
+<div class="pager">
+  <div class="pager-inner">
+    <a href="index.html"><span class="dir">返回</span><span class="ttl">题目总目录</span></a>
+    <a href="coding.html"><span class="dir">相关</span><span class="ttl">AI 编程面试题 · 14 问</span></a>
+  </div>
+</div>
+
+<footer class="foot">
+  <p>本页答案依据公开技术原理整理，题目清单参考 <a href="https://xiaolinnote.com" target="_blank" rel="noopener">xiaolinnote.com</a> 的公开目录。</p>
+  <p>训练超参与数据口径随任务差异较大，落地前请用自己的验证集做消融。</p>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var saved = localStorage.getItem('notes-theme') ||
+    ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  root.setAttribute('data-theme', saved);
+
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('notes-theme', next);
+  });
+
+  var items = document.querySelectorAll('.qa');
+  var list = document.getElementById('toc-list');
+  items.forEach(function (sec) {
+    var h = sec.querySelector('h2');
+    var n = sec.querySelector('.qnum').textContent;
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + sec.id;
+    a.innerHTML = '<span>' + n + '</span>' + h.textContent;
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+
+  var links = list.querySelectorAll('a');
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        links.forEach(function (l) { l.classList.remove('active'); });
+        var cur = list.querySelector('a[href="#' + e.target.id + '"]');
+        if (cur) cur.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  items.forEach(function (s) { obs.observe(s); });
+})();
+</script>
+</body>
+</html>
